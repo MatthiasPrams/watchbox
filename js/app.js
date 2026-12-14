@@ -1,6 +1,7 @@
 import { db, uid } from './db.js';
 import { POSITIONS, POSITION_LABELS, summarizeMeasurement, analyzeRun, predictOffset, accuracyTrend, latestRun } from './stats.js';
 import { timeChart, sparkline, SERIES } from './charts.js';
+import { cropImage } from './cropper.js';
 
 const $app = document.getElementById('app');
 const DAY = 86400000;
@@ -146,15 +147,17 @@ async function watchForm(id) {
   const w = id ? await db.get('watches', id) : { id: uid(), createdAt: Date.now() };
   if (!w) { location.hash = '#/'; return; }
   let image = w.image || null;
+  let imageSource = w.imageSource || null; // unbeschnittenes Original, damit der Ausschnitt später änderbar bleibt
+  let imageCrop = w.imageCrop || null;
 
   $app.innerHTML = header(id ? 'Uhr bearbeiten' : 'Neue Uhr', { back: id ? `#/watch/${id}` : '#/' }) + `
     <main>
       <form id="f" class="form">
         <label class="photo" id="photo">
-          <div class="photo-inner">${image ? `<img src="${image}" alt="">` : `${ICON.watch}<span>Foto hinzufügen</span>`}</div>
+          <div class="photo-inner"></div>
           <input type="file" accept="image/*" id="img" hidden>
         </label>
-        ${image ? '<button type="button" class="link danger" id="rmimg">Foto entfernen</button>' : ''}
+        <div class="photo-actions" id="photoActions"></div>
         <div class="field"><label>Bezeichnung</label><input name="name" value="${esc(w.name)}" placeholder="z. B. Meine Speedy"></div>
         <div class="row2">
           <div class="field"><label>Hersteller</label><input name="brand" value="${esc(w.brand)}" placeholder="z. B. Omega"></div>
@@ -172,17 +175,39 @@ async function watchForm(id) {
     </main>`;
 
   const inp = document.getElementById('img');
+  const showPhoto = () => {
+    document.querySelector('#photo .photo-inner').innerHTML = image
+      ? `<img src="${image}" alt="">` : `${ICON.watch}<span>Foto hinzufügen</span>`;
+    const acts = document.getElementById('photoActions');
+    acts.innerHTML = image ? `
+      ${imageSource ? '<button type="button" class="btn small" data-p="crop">Ausschnitt ändern</button>' : ''}
+      <button type="button" class="btn small" data-p="new">Anderes Foto</button>
+      <button type="button" class="btn small danger ghost" data-p="rm">Entfernen</button>` : '';
+  };
+  const editCrop = async () => {
+    const r = await cropImage(imageSource, imageCrop);
+    if (!r) return false;
+    image = r.image; imageCrop = r.crop;
+    showPhoto();
+    return true;
+  };
+  document.getElementById('photoActions').addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.p === 'crop') editCrop();
+    if (b.dataset.p === 'new') inp.click();
+    if (b.dataset.p === 'rm') { image = imageSource = imageCrop = null; showPhoto(); }
+  });
   inp.addEventListener('change', async () => {
     const file = inp.files[0];
+    inp.value = '';
     if (!file) return;
-    image = await resizeImage(file, 1000);
-    document.querySelector('#photo .photo-inner').innerHTML = `<img src="${image}" alt="">`;
+    const prev = { imageSource, imageCrop };
+    imageSource = await resizeImage(file, 2000);
+    imageCrop = null;
+    // Abgebrochen: vorheriges Foto bleibt unverändert.
+    if (!await editCrop()) ({ imageSource, imageCrop } = prev);
   });
-  document.getElementById('rmimg')?.addEventListener('click', e => {
-    image = null;
-    e.target.remove();
-    document.querySelector('#photo .photo-inner').innerHTML = `${ICON.watch}<span>Foto hinzufügen</span>`;
-  });
+  showPhoto();
   document.getElementById('f').addEventListener('submit', async e => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -190,7 +215,7 @@ async function watchForm(id) {
       name: f.get('name').trim(), brand: f.get('brand').trim(), model: f.get('model').trim(),
       reference: f.get('reference').trim(), purchasePrice: parseNum(f.get('purchasePrice')),
       purchaseDate: f.get('purchaseDate'), manufactureDate: f.get('manufactureDate').trim(),
-      notes: f.get('notes').trim(), image,
+      notes: f.get('notes').trim(), image, imageSource, imageCrop,
     });
     await db.put('watches', w);
     location.hash = `#/watch/${w.id}`;
