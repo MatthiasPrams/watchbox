@@ -2,6 +2,7 @@ import { db, uid } from './db.js';
 import { POSITIONS, POSITION_LABELS, summarizeMeasurement, analyzeRun, predictOffset, accuracyTrend, latestRun } from './stats.js';
 import { timeChart, sparkline, SERIES } from './charts.js';
 import { cropImage } from './cropper.js';
+import { attachKeypad } from './keypad.js';
 
 const $app = document.getElementById('app');
 const DAY = 86400000;
@@ -386,21 +387,31 @@ async function tgForm(watchId, mid) {
             const e = m.positions[p] || {};
             return `<div class="tg-r" title="${esc(POSITION_LABELS[p])}">
               <span class="pos">${p}</span>
-              <input name="${p}-rate" inputmode="text" value="${inputNum(e.rate)}" placeholder="±0">
-              <input name="${p}-beat" inputmode="decimal" value="${inputNum(e.beat)}" placeholder="0,0">
-              <input name="${p}-amp" inputmode="decimal" value="${inputNum(e.amp)}" placeholder="280">
+              <input name="${p}-rate" class="kp" value="${inputNum(e.rate)}" placeholder="–" autocomplete="off">
+              <input name="${p}-beat" class="kp" value="${inputNum(e.beat)}" placeholder="–" autocomplete="off">
+              <input name="${p}-amp" class="kp" value="${inputNum(e.amp)}" placeholder="–" autocomplete="off">
             </div>`;
           }).join('')}
         </div>
-        <p class="muted small">CH = Zifferblatt oben, CB = Zifferblatt unten, 12H/3H/6H/9H = die jeweilige Ziffer zeigt nach oben. Leere Lagen werden ignoriert. Negative Werte mit „-“ eingeben.</p>
+        <p class="muted small">CH = Zifferblatt oben, CB = Zifferblatt unten, 12H/3H/6H/9H = die jeweilige Ziffer zeigt nach oben. Leere Lagen werden ignoriert. Feld antippen, Wert eingeben, „Weiter“ springt zum nächsten Feld; ± macht den Gang negativ.</p>
         <div class="field"><label>Notiz</label><input name="notes" value="${esc(m.notes)}" placeholder="z. B. Vollaufzug, nach 24 h"></div>
         <button class="btn primary" type="submit">Speichern</button>
         ${mid ? `<button class="btn danger ghost" type="button" id="del">${ICON.trash} Messung löschen</button>` : ''}
       </form>
     </main>`;
 
+  const UNITS = { rate: ['Gang', 's/Tag'], beat: ['Beat Error', 'ms'], amp: ['Amplitude', 'Grad'] };
+  const kpInputs = [...document.querySelectorAll('input.kp')];
+  const keypad = attachKeypad(kpInputs, inp => {
+    const [pos, kind] = inp.name.split('-');
+    return { label: `${pos} · ${UNITS[kind][0]} (${UNITS[kind][1]})`, negative: kind === 'rate', decimal: kind !== 'amp' };
+  });
+  // Neue Messung: gleich mit dem ersten Feld beginnen.
+  if (!mid) keypad.open(kpInputs[0]);
+
   document.getElementById('f').addEventListener('submit', async e => {
     e.preventDefault();
+    keypad.close();
     const f = new FormData(e.target);
     const positions = {};
     for (const p of POSITIONS) {

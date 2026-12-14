@@ -188,3 +188,26 @@ svg.chart, svg.spark { stroke: none; stroke-width: 0; }
 .crop-frame img { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; user-select: none; -webkit-user-select: none; pointer-events: none; }
 .crop-zoom { display: flex; align-items: center; gap: 10px; width: min(88vw, 420px); color: var(--text-2); font-size: 20px; }
 .crop-zoom input { flex: 1; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+
+/* Ziffernfeld */
+.tg-r input.kp { cursor: pointer; caret-color: transparent; }
+.tg-r input.kp-active { outline: 2px solid var(--accent); outline-offset: -1px; background: var(--card-2); }
+body.keypad-open main { padding-bottom: calc(360px + var(--safe-b)); }
+.keypad { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: #15171b; border-top: 1px solid var(--line); padding: 8px 10px calc(10px + var(--safe-b)); box-shadow: 0 -8px 30px rgba(0, 0, 0, .5); user-select: none; -webkit-user-select: none; }
+.keypad[hidden] { display: none; }
+.kp-head { display: flex; justify-content: space-between; align-items: baseline; padding: 2px 6px 8px; max-width: 520px; margin: 0 auto; }
+.kp-label { color: var(--accent); font-size: 14px; font-weight: 600; }
+.kp-value { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.kp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-width: 520px; margin: 0 auto; }
+.kp-grid button { font: inherit; font-size: 22px; padding: 12px 0; border-radius: 10px; border: 0; background: var(--card-2); color: var(--text); cursor: pointer; touch-action: manipulation; }
+.kp-grid button:active { background: var(--line); }
+.kp-grid button:disabled { opacity: .3; }
+.kp-grid .kp-fn { font-size: 17px; color: var(--text-2); background: #1d2024; }
+.kp-grid .kp-next { background: var(--accent); color: var(--accent-ink); font-size: 17px; font-weight: 650; }
+/* Anordnung: Ziffern links (3 Spalten), Funktionen rechts */
+.kp-grid [data-k="1"] { grid-area: 1 / 1; } .kp-grid [data-k="2"] { grid-area: 1 / 2; } .kp-grid [data-k="3"] { grid-area: 1 / 3; }
+.kp-grid [data-k="4"] { grid-area: 2 / 1; } .kp-grid [data-k="5"] { grid-area: 2 / 2; } .kp-grid [data-k="6"] { grid-area: 2 / 3; }
+.kp-grid [data-k="7"] { grid-area: 3 / 1; } .kp-grid [data-k="8"] { grid-area: 3 / 2; } .kp-grid [data-k="9"] { grid-area: 3 / 3; }
+.kp-grid [data-k="sign"] { grid-area: 4 / 1; } .kp-grid [data-k="0"] { grid-area: 4 / 2; } .kp-grid [data-k=","] { grid-area: 4 / 3; }
+.kp-grid [data-k="back"] { grid-area: 1 / 4; } .kp-grid [data-k="clear"] { grid-area: 2 / 4; }
+.kp-grid [data-k="done"] { grid-area: 3 / 4; } .kp-grid [data-k="next"] { grid-area: 4 / 4; }
