@@ -36,40 +36,67 @@ export function summarizeMeasurement(m) {
   };
 }
 
+/** Messungen mit höchstens diesem Abstand zur vorherigen gehören zu einer Gruppe (Messzeitpunkt). */
+export const GROUP_GAP_MS = 10 * 60000;
+
+/**
+ * Fasst kurz hintereinander gemachte Messungen zusammen.
+ * Jede Gruppe: { t, offset } als Mittelwerte, n Messungen, spread (Standardabweichung in der Gruppe), points.
+ */
+export function groupPoints(points) {
+  const pts = [...(points || [])].sort((a, b) => a.t - b.t);
+  const groups = [];
+  for (const p of pts) {
+    const g = groups[groups.length - 1];
+    if (g && p.t - g.points[g.points.length - 1].t <= GROUP_GAP_MS) g.points.push(p);
+    else groups.push({ points: [p] });
+  }
+  for (const g of groups) {
+    g.n = g.points.length;
+    g.t = mean(g.points.map(p => p.t));
+    g.offset = mean(g.points.map(p => p.offset));
+    g.spread = g.n > 1 ? Math.sqrt(g.points.reduce((s, p) => s + (p.offset - g.offset) ** 2, 0) / (g.n - 1)) : null;
+  }
+  return groups;
+}
+
 /**
  * Lineare Regression der Offsets eines Messlaufs.
  * Punkte: { t: Zeitpunkt in ms (Referenzzeit), offset: Sekunden (Uhr minus Referenz) }
- * Ergebnis: Gangabweichung in s/Tag, Streuung (Standardabweichung der Residuen) in s.
+ * Kurz hintereinander gemachte Messungen werden zuerst gemittelt (siehe groupPoints);
+ * die Ausgleichsgerade geht durch die Gruppenmittel, jeder Messzeitpunkt zählt gleich.
+ * Ergebnis: Gangabweichung in s/Tag, Streuung (Standardabweichung der Residuen der Gruppenmittel) in s.
  */
 export function analyzeRun(run) {
   const pts = [...(run.points || [])].sort((a, b) => a.t - b.t);
   const n = pts.length;
+  const groups = groupPoints(pts);
+  const k = groups.length;
   const res = {
-    n,
+    n, groups,
     start: n ? pts[0].t : null,
     end: n ? pts[n - 1].t : null,
     durationDays: n ? (pts[n - 1].t - pts[0].t) / DAY : 0,
-    rate: null, intercept: null, sd: null, maxResidual: null, residuals: [],
-    lastOffset: n ? pts[n - 1].offset : null,
+    rate: null, intercept: null, sd: null, maxResidual: null,
+    lastOffset: k ? groups[k - 1].offset : null,
   };
-  if (n < 2 || res.durationDays <= 0) return res;
+  if (k < 2) return res;
 
   const t0 = pts[0].t;
-  const xs = pts.map(p => (p.t - t0) / DAY);
-  const ys = pts.map(p => p.offset);
+  const xs = groups.map(g => (g.t - t0) / DAY);
+  const ys = groups.map(g => g.offset);
   const mx = mean(xs), my = mean(ys);
   let sxx = 0, sxy = 0;
-  for (let i = 0; i < n; i++) { sxx += (xs[i] - mx) ** 2; sxy += (xs[i] - mx) * (ys[i] - my); }
+  for (let i = 0; i < k; i++) { sxx += (xs[i] - mx) ** 2; sxy += (xs[i] - mx) * (ys[i] - my); }
   if (sxx === 0) return res;
   const slope = sxy / sxx;
   const intercept = my - slope * mx;
-  const residuals = ys.map((y, i) => y - (intercept + slope * xs[i]));
-  const ssr = residuals.reduce((s, r) => s + r * r, 0);
+  groups.forEach((g, i) => { g.residual = ys[i] - (intercept + slope * xs[i]); });
+  const ssr = groups.reduce((s, g) => s + g.residual ** 2, 0);
   res.rate = slope;
   res.intercept = intercept; // Offset (s) zum Zeitpunkt t0
-  res.sd = n > 2 ? Math.sqrt(ssr / (n - 2)) : 0;
-  res.maxResidual = Math.max(...residuals.map(Math.abs));
-  res.residuals = residuals;
+  res.sd = k > 2 ? Math.sqrt(ssr / (k - 2)) : 0;
+  res.maxResidual = Math.max(...groups.map(g => Math.abs(g.residual)));
   return res;
 }
 

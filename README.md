@@ -5,13 +5,17 @@ Keine Server, keine Anmeldung: alle Daten liegen lokal auf dem Gerät (IndexedDB
 
 ## Funktionen
 
-- **Sammlung**: Uhren mit Foto, Bezeichnung, Hersteller, Modellname, Referenznummer, Kaufpreis, Kaufdatum, Herstellungsdatum und Notizen.
+- **Sammlung**: Uhren mit Foto (Ausschnitt frei wählbar), Bezeichnung, Hersteller, Modellname, Referenz- und Seriennummer,
+  Kaufpreis, Kaufdatum, aktuellem Marktwert mit Stand-Datum, Herstellungsdatum und Notizen.
+  Ein Link öffnet die passende Chrono24-Suche, um den Marktwert nachzusehen (Eintrag von Hand).
 - **Zeitwaage**: Messungen je Lage (CH, CB, 12H, 3H, 6H, 9H) mit Gangabweichung (s/Tag), Beat Error (ms) und Amplitude (°).
   Verlauf über die Zeit als Diagramm – Mittelwert und Lagendifferenz oder alle Lagen einzeln.
-- **Messläufe**: Die App nennt eine Uhrzeit ca. 15 s in der Zukunft; man tippt, sobald die Uhr diese Zeit zeigt.
+- **Messläufe**: Die App nennt eine Uhrzeit ca. 10 s in der Zukunft; man tippt, sobald die Uhr diese Zeit zeigt.
   Aus beliebig vielen Messungen über beliebig lange Zeit berechnet die App per linearer Regression
   die Gangabweichung (s/Tag) und die Streuung (σ der Residuen um die Ausgleichsgerade).
-- **Übersicht**: je Uhr das Ergebnis des letzten Laufs und die Entwicklung der Gangabweichung über die letzten 12 Monate.
+  Mehrere Messungen innerhalb von 10 Minuten werden zu einem Messzeitpunkt gemittelt.
+- **Übersicht**: Summen von Kaufpreis und Marktwert, je Uhr das Ergebnis des letzten Laufs und die Entwicklung
+  der Gangabweichung über die letzten 12 Monate. Das Augen-Symbol blendet Beträge und Seriennummern aus.
 - **Sicherung**: Export/Import aller Daten als JSON (Einstellungen).
 
 ## Veröffentlichen über GitHub Pages

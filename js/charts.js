@@ -79,9 +79,11 @@ export function timeChart(container, opts) {
     t.textContent = opts.yUnit;
   }
 
-  for (const s of opts.series) {
+  // Reihen ohne Linie (z. B. Einzelmessungen) zuerst zeichnen, damit sie unter den Hauptpunkten liegen.
+  const drawOrder = [...opts.series].sort((a, b) => (b.noLine ? 1 : 0) - (a.noLine ? 1 : 0));
+  for (const s of drawOrder) {
     const pts = [...s.points].sort((a, b) => a.x - b.x);
-    if (pts.length > 1) {
+    if (pts.length > 1 && !s.noLine) {
       el('path', {
         d: pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(''),
         fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
@@ -89,7 +91,11 @@ export function timeChart(container, opts) {
       }, svg);
     }
     if (!s.noMarkers) {
-      for (const p of pts) el('circle', { cx: X(p.x), cy: Y(p.y), r: 4, fill: s.color, stroke: 'var(--card)', 'stroke-width': 2 }, svg);
+      for (const p of pts) {
+        el('circle', s.small
+          ? { cx: X(p.x), cy: Y(p.y), r: 2.5, fill: s.color, opacity: 0.8 }
+          : { cx: X(p.x), cy: Y(p.y), r: 4, fill: s.color, stroke: 'var(--card)', 'stroke-width': 2 }, svg);
+      }
     }
   }
 

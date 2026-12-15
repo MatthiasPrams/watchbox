@@ -1,5 +1,5 @@
 import { db, uid } from './db.js';
-import { POSITIONS, POSITION_LABELS, summarizeMeasurement, analyzeRun, predictOffset, accuracyTrend, latestRun } from './stats.js';
+import { POSITIONS, POSITION_LABELS, summarizeMeasurement, analyzeRun, predictOffset, accuracyTrend, latestRun, GROUP_GAP_MS } from './stats.js';
 import { timeChart, sparkline, SERIES } from './charts.js';
 import { cropImage } from './cropper.js';
 import { attachKeypad } from './keypad.js';
@@ -12,6 +12,24 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const fmt = (v, d = 1) => v === null || v === undefined || !Number.isFinite(v) ? '–' : v.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const sfmt = (v, d = 1) => v === null || v === undefined || !Number.isFinite(v) ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '±') + fmt(Math.abs(v), d);
 const money = v => v === null || v === undefined || !Number.isFinite(v) ? '–' : v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+// Beträge ausblenden (z. B. wenn man die App jemandem zeigt). Einstellung bleibt gespeichert.
+const PRIVACY_KEY = 'watchbox.hideAmounts';
+const amountsHidden = () => localStorage.getItem(PRIVACY_KEY) === '1';
+const amount = v => amountsHidden() ? '•••• €' : money(v);
+const pct = v => v === null || !Number.isFinite(v) ? '' : (v >= 0 ? '+' : '−') + Math.abs(v).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' %';
+const hasNum = v => typeof v === 'number' && Number.isFinite(v);
+const privacyButton = () => `<button class="icon-btn" id="privacy" aria-label="${amountsHidden() ? 'Beträge anzeigen' : 'Beträge ausblenden'}" title="${amountsHidden() ? 'Beträge und Seriennummern anzeigen' : 'Beträge und Seriennummern ausblenden'}">${amountsHidden() ? ICON.eyeOff : ICON.eye}</button>`;
+function bindPrivacy() {
+  document.getElementById('privacy')?.addEventListener('click', () => {
+    localStorage.setItem(PRIVACY_KEY, amountsHidden() ? '0' : '1');
+    render();
+  });
+}
+/** Chrono24-Suche nach Referenznummer (oder Hersteller + Modell). */
+function chrono24Url(w) {
+  const q = (w.reference || [w.brand, w.model].filter(Boolean).join(' ')).trim();
+  return q ? `https://www.chrono24.de/search/index.htm?dosearch=true&query=${encodeURIComponent(q)}` : null;
+}
 const date = s => s ? new Date(s).toLocaleDateString('de-DE') : '–';
 const dateTime = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const parseNum = s => { if (s === null || s === undefined) return null; const t = String(s).trim().replace(/\s/g, '').replace(',', '.').replace('−', '-'); if (t === '') return null; const v = Number(t); return Number.isFinite(v) ? v : null; };
@@ -40,6 +58,9 @@ function toast(msg) {
 const ICON = {
   back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
   gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  eye: '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
+  external: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
@@ -87,6 +108,12 @@ async function home() {
   const [watches, runs] = await Promise.all([db.all('watches'), db.all('runs')]);
   watches.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   const total = watches.reduce((s, w) => s + (w.purchasePrice || 0), 0);
+  const valued = watches.filter(w => hasNum(w.marketValue));
+  const marketTotal = valued.reduce((s, w) => s + w.marketValue, 0);
+  // Wertentwicklung nur über Uhren, für die Kaufpreis und Marktwert bekannt sind.
+  const both = valued.filter(w => hasNum(w.purchasePrice) && w.purchasePrice > 0);
+  const buyBoth = both.reduce((s, w) => s + w.purchasePrice, 0);
+  const change = buyBoth ? (both.reduce((s, w) => s + w.marketValue, 0) / buyBoth - 1) * 100 : null;
 
   const cards = watches.map(w => {
     const wr = runs.filter(r => r.watchId === w.id);
@@ -97,7 +124,7 @@ async function home() {
       const a = last.a;
       runHtml = `<div class="run-sum">
         <div class="big ${rateClass(a.rate)}">${a.rate !== null ? sfmt(a.rate, 1) + '<small> s/Tag</small>' : '<small>läuft…</small>'}</div>
-        <div class="muted small">${duration(a.durationDays)} · ${a.n} Messungen${a.sd !== null ? ` · σ ${fmt(a.sd, 2)} s` : ''}${!last.run.closed ? ' · <span class="live">aktiv</span>' : ''}</div>
+        <div class="muted small">${duration(a.durationDays)} · ${a.groups.length} Messzeitpunkte${a.sd !== null ? ` · σ ${fmt(a.sd, 2)} s` : ''}${!last.run.closed ? ' · <span class="live">aktiv</span>' : ''}</div>
       </div>`;
     }
     let trendHtml = '';
@@ -125,16 +152,18 @@ async function home() {
     </a>`;
   }).join('');
 
-  $app.innerHTML = header('WatchBox', { actions: `<a class="icon-btn" href="#/settings" aria-label="Einstellungen">${ICON.gear}</a>` }) + `
+  $app.innerHTML = header('WatchBox', { actions: `${watches.length ? privacyButton() : ''}<a class="icon-btn" href="#/settings" aria-label="Einstellungen">${ICON.gear}</a>` }) + `
     <main>
       ${watches.length ? `<div class="summary">
           <div><b>${watches.length}</b><span>${watches.length === 1 ? 'Uhr' : 'Uhren'}</span></div>
-          <div><b>${money(total)}</b><span>Kaufpreis gesamt</span></div>
+          <div><b>${amount(total)}</b><span>Kaufpreis gesamt</span></div>
+          <div><b>${valued.length ? amount(marketTotal) : '–'}</b><span>Marktwert${valued.length && valued.length < watches.length ? ` (${valued.length} von ${watches.length})` : ''}${change !== null && !amountsHidden() ? ` · <em class="${change >= 0 ? 'ok' : 'bad'}">${pct(change)}</em>` : ''}</span></div>
         </div>
         <div class="watch-list">${cards}</div>`
       : `<div class="empty">${ICON.watch}<h2>Deine Sammlung ist leer</h2><p class="muted">Lege deine erste Uhr an.</p></div>`}
     </main>
     <a class="fab" href="#/watch/new">${ICON.plus}<span>Uhr</span></a>`;
+  bindPrivacy();
 }
 
 function rateClass(r) {
@@ -164,11 +193,19 @@ async function watchForm(id) {
           <div class="field"><label>Hersteller</label><input name="brand" value="${esc(w.brand)}" placeholder="z. B. Omega"></div>
           <div class="field"><label>Modellname</label><input name="model" value="${esc(w.model)}" placeholder="z. B. Speedmaster"></div>
         </div>
-        <div class="field"><label>Referenznummer</label><input name="reference" value="${esc(w.reference)}"></div>
+        <div class="row2">
+          <div class="field"><label>Referenznummer</label><input name="reference" value="${esc(w.reference)}"></div>
+          <div class="field"><label>Seriennummer</label><input name="serialNumber" value="${esc(w.serialNumber)}" autocomplete="off"></div>
+        </div>
         <div class="row2">
           <div class="field"><label>Kaufpreis (€)</label><input name="purchasePrice" inputmode="decimal" value="${inputNum(w.purchasePrice)}"></div>
           <div class="field"><label>Kaufdatum</label><input type="date" name="purchaseDate" value="${esc(w.purchaseDate)}"></div>
         </div>
+        <div class="row2">
+          <div class="field"><label>Aktueller Marktwert (€)</label><input name="marketValue" inputmode="decimal" value="${inputNum(w.marketValue)}"></div>
+          <div class="field"><label>Stand</label><input type="date" name="marketValueDate" value="${esc(w.marketValueDate)}"></div>
+        </div>
+        <a class="link c24" id="c24" target="_blank" rel="noopener" hidden>${ICON.external} Marktpreise auf Chrono24 ansehen</a>
         <div class="field"><label>Herstellungsdatum</label><input type="text" name="manufactureDate" value="${esc(w.manufactureDate)}" placeholder="z. B. 2019 oder 03/2019"></div>
         <div class="field"><label>Kaliber / Notizen</label><textarea name="notes" rows="3">${esc(w.notes)}</textarea></div>
         <button class="btn primary" type="submit">Speichern</button>
@@ -209,12 +246,27 @@ async function watchForm(id) {
     if (!await editCrop()) ({ imageSource, imageCrop } = prev);
   });
   showPhoto();
-  document.getElementById('f').addEventListener('submit', async e => {
+  // Chrono24-Link folgt der eingegebenen Referenz; Stand-Datum setzt sich bei neuem Marktwert auf heute.
+  const form = document.getElementById('f');
+  const c24 = document.getElementById('c24');
+  const updC24 = () => {
+    const url = chrono24Url({ reference: form.reference.value, brand: form.brand.value, model: form.model.value });
+    c24.hidden = !url;
+    if (url) c24.href = url;
+  };
+  ['reference', 'brand', 'model'].forEach(n => form[n].addEventListener('input', updC24));
+  updC24();
+  form.marketValue.addEventListener('change', () => {
+    const d = new Date();
+    form.marketValueDate.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  });
+  form.addEventListener('submit', async e => {
     e.preventDefault();
     const f = new FormData(e.target);
     Object.assign(w, {
       name: f.get('name').trim(), brand: f.get('brand').trim(), model: f.get('model').trim(),
-      reference: f.get('reference').trim(), purchasePrice: parseNum(f.get('purchasePrice')),
+      reference: f.get('reference').trim(), serialNumber: f.get('serialNumber').trim(), purchasePrice: parseNum(f.get('purchasePrice')),
+      marketValue: parseNum(f.get('marketValue')), marketValueDate: f.get('marketValueDate'),
       purchaseDate: f.get('purchaseDate'), manufactureDate: f.get('manufactureDate').trim(),
       notes: f.get('notes').trim(), image, imageSource, imageCrop,
     });
@@ -252,19 +304,26 @@ async function watchDetail(id) {
 
   const info = [
     ['Hersteller', w.brand], ['Modell', w.model], ['Referenz', w.reference],
-    ['Kaufpreis', w.purchasePrice !== null && w.purchasePrice !== undefined ? money(w.purchasePrice) : ''],
-    ['Kaufdatum', w.purchaseDate ? date(w.purchaseDate) : ''], ['Herstellung', w.manufactureDate],
+    // Seriennummer ist vertraulich (Diebstahl, Fälschungen) und wird wie die Beträge ausgeblendet.
+    ['Seriennummer', w.serialNumber ? (amountsHidden() ? '••••••' : w.serialNumber) : ''],
+    ['Kaufpreis', hasNum(w.purchasePrice) ? amount(w.purchasePrice) : ''],
+    ['Kaufdatum', w.purchaseDate ? date(w.purchaseDate) : ''],
+    ['Marktwert', hasNum(w.marketValue) ? amount(w.marketValue) + (w.marketValueDate ? ` (Stand ${date(w.marketValueDate)})` : '') : ''],
+    ['Entwicklung', hasNum(w.marketValue) && hasNum(w.purchasePrice) && w.purchasePrice > 0 && !amountsHidden() ? pct((w.marketValue / w.purchasePrice - 1) * 100) : ''],
+    ['Herstellung', w.manufactureDate],
   ].filter(([, v]) => v);
+  const c24url = chrono24Url(w);
 
   $app.innerHTML = header(watchTitle(w), {
     back: '#/',
-    actions: `<a class="icon-btn" href="#/watch/${id}/edit" aria-label="Bearbeiten">${ICON.edit}</a>`,
+    actions: `${privacyButton()}<a class="icon-btn" href="#/watch/${id}/edit" aria-label="Bearbeiten">${ICON.edit}</a>`,
   }) + `
     <main>
       ${w.image ? `<div class="hero"><img src="${w.image}" alt=""></div>` : ''}
       <section class="card">
         <dl class="info">${info.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
         ${w.notes ? `<p class="notes">${esc(w.notes)}</p>` : ''}
+        ${c24url ? `<a class="link c24" href="${c24url}" target="_blank" rel="noopener">${ICON.external} Marktpreise auf Chrono24 ansehen</a>` : ''}
       </section>
 
       <section class="card">
@@ -273,7 +332,7 @@ async function watchDetail(id) {
         ${runInfos.length ? `<div class="list">${runInfos.map(({ run, a }) => `
           <a class="list-item" href="#/run/${run.id}">
             <div><div class="li-t">${esc(run.name || 'Messlauf')} ${!run.closed ? '<span class="live">aktiv</span>' : ''}</div>
-              <div class="muted small">${a.start ? date(a.start) : date(run.createdAt)} · ${duration(a.durationDays)} · ${a.n} Messungen</div></div>
+              <div class="muted small">${a.start ? date(a.start) : date(run.createdAt)} · ${duration(a.durationDays)} · ${a.groups.length} Messzeitpunkte</div></div>
             <div class="li-v"><b class="${rateClass(a.rate)}">${a.rate !== null ? sfmt(a.rate) : '–'}</b><span class="muted small">s/Tag${a.sd !== null ? ` · σ ${fmt(a.sd, 2)}` : ''}</span></div>
           </a>`).join('')}</div>`
         : '<p class="muted small">Ein Messlauf vergleicht die Anzeige der Uhr über Tage hinweg mit der Referenzzeit und berechnet daraus die Gangabweichung.</p>'}
@@ -302,6 +361,7 @@ async function watchDetail(id) {
     await db.put('runs', run);
     location.hash = `#/run/${run.id}`;
   });
+  bindPrivacy();
   document.getElementById('delwatch').addEventListener('click', async () => {
     if (!confirm(`„${watchTitle(w)}“ mit allen Messungen und Messläufen löschen?`)) return;
     await db.deleteWatch(id);
@@ -445,7 +505,7 @@ async function runDetail(id) {
         <div class="tile"><span>Gangabweichung</span><b class="${rateClass(a.rate)}">${a.rate !== null ? sfmt(a.rate, 2) : '–'}</b><small>s/Tag</small></div>
         <div class="tile"><span>Streuung (σ)</span><b>${a.sd !== null ? fmt(a.sd, 2) : '–'}</b><small>s um die Ausgleichsgerade</small></div>
         <div class="tile"><span>Dauer</span><b>${duration(a.durationDays).split(' ')[0]}</b><small>${duration(a.durationDays).split(' ')[1] || ''}</small></div>
-        <div class="tile"><span>Messungen</span><b>${a.n}</b><small>${a.lastOffset !== null ? 'zuletzt ' + sfmt(a.lastOffset, 1) + ' s' : ''}</small></div>
+        <div class="tile"><span>Messzeitpunkte</span><b>${a.groups.length}</b><small>${a.n} Messungen${a.lastOffset !== null ? ' · zuletzt ' + sfmt(a.lastOffset, 1) + ' s' : ''}</small></div>
       </div>
 
       ${!run.closed ? `<button class="btn primary huge" id="measure">${ICON.stopwatch} Zeit messen</button>` : ''}
@@ -453,20 +513,28 @@ async function runDetail(id) {
       ${a.n ? `<section class="card">
         <h2>Abweichung über die Zeit</h2>
         <div id="runchart" class="chartbox"></div>
-        <p class="muted small">Punkte: gemessene Abweichung der Uhr zur Referenzzeit. Die Steigung der Ausgleichsgeraden ist die Gangabweichung pro Tag.</p>
+        <p class="muted small">Abweichung der Uhr zur Referenzzeit. Mehrere Messungen innerhalb von 10 Minuten werden zu einem Messzeitpunkt gemittelt; die Ausgleichsgerade geht durch diese Mittelwerte. Ihre Steigung ist die Gangabweichung pro Tag.</p>
       </section>` : `<section class="card"><p>So funktioniert es:</p><ol class="small steps">
-          <li>Tippe auf <b>Zeit messen</b>. Die App zeigt eine Uhrzeit etwa 15 Sekunden in der Zukunft.</li>
+          <li>Tippe auf <b>Zeit messen</b>. Die App zeigt eine Uhrzeit etwa 10 Sekunden in der Zukunft.</li>
           <li>Beobachte deine Uhr und tippe genau dann, wenn sie diese Zeit anzeigt.</li>
-          <li>Wiederhole das über Stunden oder Tage, so oft du willst. Ab zwei Messungen berechnet die App den Gang.</li>
+          <li>Tippe am besten 3–5 Mal hintereinander. Messungen innerhalb von 10 Minuten werden gemittelt, das gleicht die Reaktionszeit aus.</li>
+          <li>Wiederhole das über Stunden oder Tage, so oft du willst. Ab zwei Messzeitpunkten berechnet die App den Gang.</li>
           <li>Stelle die Uhr während eines Laufs nicht. Nach dem Stellen einen neuen Lauf beginnen.</li>
         </ol></section>`}
 
       ${a.n ? `<section class="card">
-        <h2>Messpunkte</h2>
-        <div class="list">${pts.map((p, i) => `
-          <div class="list-item">
-            <div><div class="li-t">${dateTime(p.t)}</div><div class="muted small">${a.residuals.length ? `Residuum ${sfmt(a.residuals[i], 2)} s` : ''}</div></div>
-            <div class="li-v row"><b>${sfmt(p.offset, 2)} s</b><button class="icon-btn sm" data-del="${p.t}" aria-label="Punkt löschen">${ICON.trash}</button></div>
+        <h2>Messzeitpunkte</h2>
+        <div class="list">${a.groups.map(g => `
+          <div class="group">
+            <div class="list-item">
+              <div><div class="li-t">${dateTime(g.t)}</div>
+                <div class="muted small">${g.n > 1 ? `Mittel aus ${g.n} Messungen · ±${fmt(g.spread, 2)} s` : '1 Messung'}${g.residual !== undefined ? ` · Residuum ${sfmt(g.residual, 2)} s` : ''}</div></div>
+              <div class="li-v row"><b>${sfmt(g.offset, 2)} s</b>${g.n === 1 ? `<button class="icon-btn sm" data-del="${g.points[0].t}" aria-label="Messung löschen">${ICON.trash}</button>` : ''}</div>
+            </div>
+            ${g.n > 1 ? `<div class="sub">${g.points.map(p => `
+              <div class="sub-item"><span class="muted small">${new Date(p.t).toLocaleTimeString('de-DE')}</span>
+                <span class="row"><span class="small">${sfmt(p.offset, 2)} s</span><button class="icon-btn sm" data-del="${p.t}" aria-label="Messung löschen">${ICON.trash}</button></span></div>`).join('')}
+            </div>` : ''}
           </div>`).reverse().join('')}</div>
       </section>` : ''}
 
@@ -481,7 +549,10 @@ async function runDetail(id) {
     </main>`;
 
   if (a.n) {
-    const series = [{ name: 'Gemessen', color: SERIES[0], points: pts.map(p => ({ x: p.t, y: p.offset })) }];
+    const series = [{ name: 'Messzeitpunkt (Mittel)', color: SERIES[0], points: a.groups.map(g => ({ x: g.t, y: g.offset })) }];
+    if (a.groups.some(g => g.n > 1)) {
+      series.push({ name: 'Einzelmessung', color: 'var(--text-2)', noLine: true, small: true, noTooltip: true, points: pts.map(p => ({ x: p.t, y: p.offset })) });
+    }
     if (a.rate !== null) {
       series.push({
         name: 'Ausgleichsgerade', color: 'var(--text-2)', dashed: true, noMarkers: true, noTooltip: true,
@@ -521,7 +592,7 @@ async function runDetail(id) {
 }
 
 /**
- * Zeitmessung: Die App nennt eine Zielzeit (Uhrzeit der Uhr) ca. 15 s in der Zukunft.
+ * Zeitmessung: Die App nennt eine Zielzeit (Uhrzeit der Uhr) ca. 10 s in der Zukunft.
  * Der Nutzer tippt, wenn die Uhr diese Zeit anzeigt. Offset = Zielzeit − Referenzzeit beim Tippen.
  * Positiver Offset: die Uhr geht vor.
  */
@@ -538,8 +609,8 @@ function timingSession(run) {
     const now = Date.now();
     const expectedOffset = predictOffset(run, now); // geschätzte aktuelle Abweichung der Uhr in s
     const watchNow = now + expectedOffset * 1000;
-    // Ziel: volle 5 Sekunden, mindestens 12 s Vorlauf.
-    target = Math.ceil((watchNow + 12000 + extraSec * 1000) / 5000) * 5000;
+    // Ziel: volle 5 Sekunden, mindestens 7 s Vorlauf (7–12 s).
+    target = Math.ceil((watchNow + 7000 + extraSec * 1000) / 5000) * 5000;
     armed = true;
     show();
   };
@@ -554,7 +625,7 @@ function timingSession(run) {
       <button class="tap" id="tap">JETZT</button>
       <button class="link" id="later">Zu knapp – neue Zielzeit</button>`;
     ov.querySelector('.ov-close').onclick = () => close();
-    ov.querySelector('#later').onclick = () => newTarget(15);
+    ov.querySelector('#later').onclick = () => newTarget(10);
     const tap = ov.querySelector('#tap');
     tap.addEventListener('pointerdown', press, { once: true });
     // Hinweis, falls offensichtlich verpasst.
@@ -573,16 +644,22 @@ function timingSession(run) {
     navigator.vibrate?.(30);
     const offset = (target - t) / 1000;
     const expected = run.points.length >= 2 ? predictOffset(run, t) : null;
-    const outlier = expected !== null && Math.abs(offset - expected) > 5;
+    // Innerhalb einer Messserie (letzte Messung < 10 min her) strenger prüfen als über Tage.
+    const lastT = run.points.length ? Math.max(...run.points.map(p => p.t)) : 0;
+    const inBurst = t - lastT <= GROUP_GAP_MS;
+    const outlier = expected !== null && Math.abs(offset - expected) > (inBurst ? 3 : 5);
     const point = { t, offset: Math.round(offset * 1000) / 1000 };
     run.points.push(point);
     await db.put('runs', run);
     lastAdded = point;
     const a = analyzeRun(run);
+    const g = a.groups[a.groups.length - 1];
     ov.innerHTML = `
       <div class="ov-label">Gespeichert</div>
       <div class="ov-result ${outlier ? 'bad' : ''}">${sfmt(offset, 2)} s</div>
-      <div class="muted">${offset >= 0 ? 'Die Uhr geht vor.' : 'Die Uhr geht nach.'}${a.rate !== null ? `<br>Lauf bisher: <b>${sfmt(a.rate, 2)} s/Tag</b> aus ${a.n} Messungen` : ''}</div>
+      <div class="muted">${offset >= 0 ? 'Die Uhr geht vor.' : 'Die Uhr geht nach.'}
+        ${g.n > 1 ? `<br>Mittel dieser Serie: <b>${sfmt(g.offset, 2)} s</b> aus ${g.n} Messungen (±${fmt(g.spread, 2)} s)` : '<br>Für ein genaueres Ergebnis gleich noch 2–4 Mal messen.'}
+        ${a.rate !== null ? `<br>Lauf bisher: <b>${sfmt(a.rate, 2)} s/Tag</b> aus ${a.groups.length} Messzeitpunkten` : ''}</div>
       ${outlier ? `<div class="warnbox">Erwartet waren etwa ${sfmt(expected, 1)} s. Zu früh oder zu spät getippt? Dann „Rückgängig“.</div>` : ''}
       <div class="btnrow col">
         <button class="btn primary" id="again">Noch eine Messung</button>
