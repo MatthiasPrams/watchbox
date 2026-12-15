@@ -29,19 +29,32 @@ async function backupJson() {
 }
 
 // ---------- Manueller Export (Teilen-Menü bzw. Download) ----------
+// Nur die Datei teilen, ohne Titel oder Text: Auf iOS würde ein zusätzlicher Titel als
+// zweites Element (Text) mitgeschickt. Dann zeigt das Teilen-Menü nur Apps, die Datei
+// und Text zugleich annehmen (z. B. fehlt OneDrive), und manche Aktionen sind ausgegraut.
 export async function exportManually() {
   const json = await backupJson();
   const name = `watchbox-${stamp()}.json`;
   const file = new File([json], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], title: 'WatchBox-Sicherung' });
+      await navigator.share({ files: [file] });
       markDone();
       return true;
     } catch (e) {
       if (e.name === 'AbortError') return false;
     }
   }
+  return downloadFile(name, json);
+}
+
+/** Sicherung als Download speichern (iPhone: landet in der Dateien-App, Ordner „Downloads“). */
+export async function downloadBackup() {
+  return downloadFile(`watchbox-${stamp()}.json`, await backupJson());
+}
+
+function downloadFile(name, json) {
+  const file = new File([json], name, { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);

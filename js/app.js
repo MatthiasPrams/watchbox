@@ -870,6 +870,8 @@ async function orderView() {
   });
 }
 
+const canShareFiles = () => !!navigator.canShare?.({ files: [new File(['{}'], 'x.json', { type: 'application/json' })] });
+
 async function settings() {
   const persisted = await navigator.storage?.persisted?.();
   const est = await navigator.storage?.estimate?.();
@@ -921,6 +923,7 @@ async function settings() {
         <p class="small">Letzte Sicherung: <b>${lastText}</b></p>
         <div class="btnrow col">
           <button class="btn primary" id="exp">Sicherung exportieren</button>
+          ${canShareFiles() ? '<button class="btn" id="dl">Als Datei herunterladen</button>' : ''}
           <label class="btn">Sicherung importieren<input type="file" accept=".json,application/json" id="imp" hidden></label>
         </div>
       </section>
@@ -945,6 +948,7 @@ async function settings() {
     render();
   });
   on('exp', () => backup.exportManually());
+  on('dl', async () => { await backup.downloadBackup(); toast('Gespeichert unter Downloads'); });
   on('pickFile', async () => { if (await backup.chooseTarget('file')) toast('Automatische Sicherung aktiv'); });
   on('pickDir', async () => { if (await backup.chooseTarget('dir')) toast('Automatische Sicherung aktiv'); });
   on('pickAgain', async () => { if (await backup.chooseTarget(mode)) toast('Ziel geändert'); });
