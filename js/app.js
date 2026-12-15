@@ -924,6 +924,7 @@ async function settings() {
         <div class="btnrow col">
           <button class="btn primary" id="exp">Sicherung exportieren</button>
           ${canShareFiles() ? '<button class="btn" id="dl">Als Datei herunterladen</button>' : ''}
+          <a class="btn ghost" href="./share-test.html">Teilen-Test (vorübergehend)</a>
           <label class="btn">Sicherung importieren<input type="file" accept=".json,application/json" id="imp" hidden></label>
         </div>
       </section>
