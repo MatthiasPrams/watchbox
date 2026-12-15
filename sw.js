@@ -1,13 +1,20 @@
 // Offline-Cache. Bei jeder neuen Version VERSION erhöhen, damit Geräte das Update laden.
-const VERSION = 'watchbox-v11';
+const VERSION = 'watchbox-v12';
 const FILES = [
   './', './index.html', './css/app.css', './manifest.webmanifest',
   './js/app.js', './js/db.js', './js/stats.js', './js/charts.js', './js/cropper.js', './js/keypad.js', './js/backup.js',
   './icons/icon.svg', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
 ];
 
+// GitHub Pages erlaubt Browsern, Dateien 10 Minuten zwischenzuspeichern. Ohne 'no-cache'
+// könnte ein Update eine Mischung aus neuen und alten Dateien laden (z. B. neue app.js
+// mit alter backup.js). 'no-cache' fragt immer beim Server nach, ob die Datei aktuell ist.
+const fresh = req => fetch(req.mode === 'navigate' ? req.url : req, { cache: 'no-cache' });
+
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION)
+    .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'no-cache' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -20,7 +27,7 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   e.respondWith(
-    fetch(e.request)
+    fresh(e.request)
       .then(res => {
         const copy = res.clone();
         caches.open(VERSION).then(c => c.put(e.request, copy));
