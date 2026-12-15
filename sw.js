@@ -1,5 +1,5 @@
 // Offline-Cache. Bei jeder neuen Version VERSION erhöhen, damit Geräte das Update laden.
-const VERSION = 'watchbox-v9';
+const VERSION = 'watchbox-v10';
 const FILES = [
   './', './index.html', './css/app.css', './manifest.webmanifest',
   './js/app.js', './js/db.js', './js/stats.js', './js/charts.js', './js/cropper.js', './js/keypad.js', './js/backup.js',

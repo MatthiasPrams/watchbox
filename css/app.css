@@ -272,3 +272,18 @@ p.warnbox { margin: 0; }
 .tile .minmax { margin-top: 6px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .tile .minmax b { font-size: 15px; font-weight: 650; color: var(--text); }
 .tile .minmax .nw { white-space: nowrap; }
+
+/* Reihenfolge */
+.order-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.order-item { display: flex; align-items: center; gap: 10px; background: var(--card); border-radius: var(--r); padding: 8px 6px 8px 8px; border: 1px solid transparent; position: relative; }
+.order-item.dragging { z-index: 2; border-color: var(--accent); box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+.order-item.moved { border-color: var(--line); }
+.thumb.sm { flex: 0 0 52px; height: 52px; border-radius: 9px; }
+.thumb.sm svg { width: 24px; height: 24px; }
+.oi-text { flex: 1; min-width: 0; }
+.oi-text .wc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order-item .icon-btn:disabled { opacity: .25; }
+.grip { flex: 0 0 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--text-2); cursor: grab; touch-action: none; }
+.grip svg, .grip-inline svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.grip-inline svg { width: 16px; height: 16px; vertical-align: -3px; }
+.order-item .icon-btn.sm { width: 40px; height: 40px; }

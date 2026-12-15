@@ -66,6 +66,10 @@ const ICON = {
   edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
   watch: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 9v3l2 1M9 6l1-4h4l1 4M9 18l1 4h4l1-4"/></svg>',
+  sort: '<svg viewBox="0 0 24 24"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></svg>',
+  grip: '<svg viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
   stopwatch: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M10 2h4M19 6l1.5-1.5"/></svg>',
 };
 
@@ -81,6 +85,7 @@ function header(title, { back = null, actions = '' } = {}) {
 const routes = [
   [/^#?\/?$/, home],
   [/^#\/settings$/, settings],
+  [/^#\/order$/, orderView],
   [/^#\/watch\/new$/, () => watchForm(null)],
   [/^#\/watch\/([^/]+)$/, watchDetail],
   [/^#\/watch\/([^/]+)\/edit$/, id => watchForm(id)],
@@ -158,9 +163,15 @@ async function render() {
 }
 
 // ---------- Übersicht ----------
+/** Eigene Reihenfolge (Feld order); neue Uhren ohne order kommen ans Ende, nach Anlagedatum. */
+function sortWatches(watches) {
+  const o = w => (hasNum(w.order) ? w.order : Infinity);
+  return watches.sort((a, b) => o(a) - o(b) || (a.createdAt || 0) - (b.createdAt || 0));
+}
+
 async function home() {
   const [watches, runs] = await Promise.all([db.all('watches'), db.all('runs')]);
-  watches.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  sortWatches(watches);
   const total = watches.reduce((s, w) => s + (w.purchasePrice || 0), 0);
   const valued = watches.filter(w => hasNum(w.marketValue));
   const marketTotal = valued.reduce((s, w) => s + w.marketValue, 0);
@@ -213,7 +224,7 @@ async function home() {
         <button class="btn small primary" id="nGo">Freigeben</button><button class="icon-btn sm" id="nLater" aria-label="Später">✕</button></div>`
     : `<div class="notice"><div><b>Sicherung fällig</b><span>${notice.days ? `Letzte Sicherung vor ${notice.days} Tagen.` : 'Noch keine Sicherung vorhanden.'}</span></div>
         <button class="btn small primary" id="nGo">Jetzt sichern</button><button class="icon-btn sm" id="nLater" aria-label="Später">✕</button></div>`;
-  $app.innerHTML = header('WatchBox', { actions: `${watches.length ? privacyButton() : ''}<a class="icon-btn" href="#/settings" aria-label="Einstellungen">${ICON.gear}</a>` }) + `
+  $app.innerHTML = header('WatchBox', { actions: `${watches.length > 1 ? `<a class="icon-btn" href="#/order" aria-label="Reihenfolge ändern">${ICON.sort}</a>` : ''}${watches.length ? privacyButton() : ''}<a class="icon-btn" href="#/settings" aria-label="Einstellungen">${ICON.gear}</a>` }) + `
     <main>
       ${noticeHtml}
       ${watches.length ? `<div class="summary">
@@ -783,6 +794,82 @@ function timingSession(run) {
 }
 
 // ---------- Einstellungen / Sicherung ----------
+async function orderView() {
+  const watches = sortWatches(await db.all('watches'));
+  $app.innerHTML = header('Reihenfolge', { back: '#/', actions: '<a class="btn small primary" href="#/">Fertig</a>' }) + `
+    <main>
+      <p class="muted small">Zum Verschieben am Griff <span class="grip-inline">${ICON.grip}</span> ziehen oder die Pfeile tippen. Die Reihenfolge wird sofort gespeichert.</p>
+      <ul class="order-list" id="ol">
+        ${watches.map(w => `<li class="order-item" data-id="${w.id}">
+          <div class="thumb sm">${w.image ? `<img src="${w.image}" alt="">` : ICON.watch}</div>
+          <div class="oi-text"><div class="wc-brand">${esc(w.brand || '')}</div><div class="wc-name">${esc(watchTitle(w))}</div></div>
+          <button class="icon-btn sm" data-move="-1" aria-label="Nach oben">${ICON.up}</button>
+          <button class="icon-btn sm" data-move="1" aria-label="Nach unten">${ICON.down}</button>
+          <span class="grip" aria-hidden="true">${ICON.grip}</span>
+        </li>`).join('')}
+      </ul>
+    </main>`;
+
+  const list = document.getElementById('ol');
+  const byId = Object.fromEntries(watches.map(w => [w.id, w]));
+  const updateArrows = () => {
+    const items = [...list.children];
+    items.forEach((li, i) => {
+      li.querySelector('[data-move="-1"]').disabled = i === 0;
+      li.querySelector('[data-move="1"]').disabled = i === items.length - 1;
+    });
+  };
+  const save = async () => {
+    updateArrows();
+    const ids = [...list.children].map(li => li.dataset.id);
+    for (let i = 0; i < ids.length; i++) {
+      const w = byId[ids[i]];
+      if (w.order !== i) { w.order = i; await db.put('watches', w); }
+    }
+  };
+  updateArrows();
+
+  list.addEventListener('click', e => {
+    const b = e.target.closest('[data-move]'); if (!b) return;
+    const li = b.closest('li');
+    if (b.dataset.move === '-1' && li.previousElementSibling) list.insertBefore(li, li.previousElementSibling);
+    else if (b.dataset.move === '1' && li.nextElementSibling) list.insertBefore(li.nextElementSibling, li);
+    li.classList.add('moved'); setTimeout(() => li.classList.remove('moved'), 300);
+    save();
+  });
+
+  // Ziehen am Griff (Maus und Finger). Das gezogene Element folgt dem Finger;
+  // beim Überschreiten der Mitte eines Nachbarn tauschen beide die Plätze.
+  list.addEventListener('pointerdown', e => {
+    const grip = e.target.closest('.grip'); if (!grip) return;
+    e.preventDefault();
+    const li = grip.closest('li');
+    let lastY = e.clientY, offset = 0;
+    li.classList.add('dragging');
+    try { grip.setPointerCapture(e.pointerId); } catch { /* ohne Capture weiter */ }
+    const move = ev => {
+      offset += ev.clientY - lastY; lastY = ev.clientY;
+      const prev = li.previousElementSibling, next = li.nextElementSibling;
+      if (next && offset > next.offsetHeight / 2) {
+        const h = next.offsetHeight + 8; list.insertBefore(next, li); offset -= h;
+      } else if (prev && offset < -prev.offsetHeight / 2) {
+        const h = prev.offsetHeight + 8; list.insertBefore(li, prev); offset += h;
+      }
+      li.style.transform = `translateY(${offset}px)`;
+    };
+    const up = () => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', up);
+      grip.removeEventListener('pointercancel', up);
+      li.classList.remove('dragging'); li.style.transform = '';
+      save();
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up);
+    grip.addEventListener('pointercancel', up);
+  });
+}
+
 async function settings() {
   const persisted = await navigator.storage?.persisted?.();
   const est = await navigator.storage?.estimate?.();
