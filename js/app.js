@@ -3,6 +3,7 @@ import { POSITIONS, POSITION_LABELS, summarizeMeasurement, analyzeRun, predictOf
 import { timeChart, sparkline, SERIES } from './charts.js';
 import { cropImage } from './cropper.js';
 import { attachKeypad } from './keypad.js';
+import * as backup from './backup.js';
 
 const $app = document.getElementById('app');
 const DAY = 86400000;
@@ -89,8 +90,62 @@ const routes = [
   [/^#\/run\/([^/]+)$/, runDetail],
 ];
 
+// ---------- Ungespeicherte Änderungen ----------
+// Ein Formular meldet hier, wie es prüft, ob etwas geändert wurde, und wie es speichert.
+let leaveGuard = null; // { isDirty: () => boolean, save: () => void }
+let currentHash = location.hash || '#/';
+
+function setLeaveGuard(g) { leaveGuard = g; }
+/** Navigation nach Speichern/Löschen: ohne Rückfrage. */
+function leaveTo(hash) { leaveGuard = null; location.hash = hash; }
+
+function askLeave() {
+  return new Promise(resolve => {
+    const d = document.createElement('div');
+    d.className = 'modal-back';
+    d.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+      <h2 id="mTitle">Änderungen speichern?</h2>
+      <p class="muted small">Du hast Änderungen gemacht, die noch nicht gespeichert sind.</p>
+      <div class="btnrow col">
+        <button class="btn primary" data-a="save">Speichern</button>
+        <button class="btn danger" data-a="discard">Verwerfen</button>
+        <button class="btn ghost" data-a="stay">Weiter bearbeiten</button>
+      </div></div>`;
+    d.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      const a = b ? b.dataset.a : (e.target === d ? 'stay' : null);
+      if (!a) return;
+      d.remove();
+      resolve(a);
+    });
+    document.body.appendChild(d);
+  });
+}
+
+async function onHashChange() {
+  const target = location.hash || '#/';
+  if (target === currentHash) return;
+  if (leaveGuard && leaveGuard.isDirty()) {
+    // Seite bleibt stehen; Adresse zurücksetzen (löst kein hashchange aus) und nachfragen.
+    history.pushState(null, '', currentHash);
+    const a = await askLeave();
+    if (a === 'save') { leaveGuard.save(); return; }
+    if (a === 'stay') return;
+    leaveGuard = null;
+    location.replace(target); // ersetzt den eben eingefügten Verlaufseintrag
+    return;
+  }
+  render();
+}
+window.addEventListener('hashchange', onHashChange);
+window.addEventListener('beforeunload', e => {
+  if (leaveGuard && leaveGuard.isDirty()) { e.preventDefault(); e.returnValue = ''; }
+});
+
 async function render() {
   const h = location.hash || '#/';
+  currentHash = h;
+  leaveGuard = null;
   for (const [re, fn] of routes) {
     const m = h.match(re);
     if (m) {
@@ -101,7 +156,6 @@ async function render() {
   }
   location.hash = '#/';
 }
-window.addEventListener('hashchange', render);
 
 // ---------- Übersicht ----------
 async function home() {
@@ -146,24 +200,52 @@ async function home() {
         <div class="wc-brand">${esc(w.brand || '')}</div>
         <div class="wc-name">${esc(watchTitle(w))}</div>
         ${w.reference ? `<div class="muted small">Ref. ${esc(w.reference)}</div>` : ''}
+        ${valueHtml(w)}
         ${runHtml}
         ${trendHtml}
       </div>
     </a>`;
   }).join('');
 
+  const notice = watches.length ? await backup.backupNotice() : null;
+  const noticeHtml = !notice || sessionStorage.getItem('watchbox.noticeLater') ? '' : notice.kind === 'permission'
+    ? `<div class="notice"><div><b>Automatische Sicherung pausiert</b><span>Der Browser braucht deine Freigabe.</span></div>
+        <button class="btn small primary" id="nGo">Freigeben</button><button class="icon-btn sm" id="nLater" aria-label="Später">✕</button></div>`
+    : `<div class="notice"><div><b>Sicherung fällig</b><span>${notice.days ? `Letzte Sicherung vor ${notice.days} Tagen.` : 'Noch keine Sicherung vorhanden.'}</span></div>
+        <button class="btn small primary" id="nGo">Jetzt sichern</button><button class="icon-btn sm" id="nLater" aria-label="Später">✕</button></div>`;
   $app.innerHTML = header('WatchBox', { actions: `${watches.length ? privacyButton() : ''}<a class="icon-btn" href="#/settings" aria-label="Einstellungen">${ICON.gear}</a>` }) + `
     <main>
+      ${noticeHtml}
       ${watches.length ? `<div class="summary">
           <div><b>${watches.length}</b><span>${watches.length === 1 ? 'Uhr' : 'Uhren'}</span></div>
           <div><b>${amount(total)}</b><span>Kaufpreis gesamt</span></div>
-          <div><b>${valued.length ? amount(marketTotal) : '–'}</b><span>Marktwert${valued.length && valued.length < watches.length ? ` (${valued.length} von ${watches.length})` : ''}${change !== null && !amountsHidden() ? ` · <em class="${change >= 0 ? 'ok' : 'bad'}">${pct(change)}</em>` : ''}</span></div>
+          <div><b>${valued.length ? amount(marketTotal) : '–'}</b><span>Marktwert${valued.length && valued.length < watches.length ? ` (${valued.length} von ${watches.length})` : ''}${change !== null && !amountsHidden() ? ` <span class="chg ${change > 0.05 ? 'up' : change < -0.05 ? 'down' : 'flat'}">${change > 0.05 ? '▲' : change < -0.05 ? '▼' : ''} ${pct(change)}</span>` : ''}</span></div>
         </div>
         <div class="watch-list">${cards}</div>`
       : `<div class="empty">${ICON.watch}<h2>Deine Sammlung ist leer</h2><p class="muted">Lege deine erste Uhr an.</p></div>`}
     </main>
     <a class="fab" href="#/watch/new">${ICON.plus}<span>Uhr</span></a>`;
   bindPrivacy();
+  document.getElementById('nGo')?.addEventListener('click', async () => {
+    const ok = notice.kind === 'permission' ? await backup.grantAndBackup() : await backup.exportManually();
+    if (ok) toast('Gesichert');
+    render();
+  });
+  document.getElementById('nLater')?.addEventListener('click', () => { sessionStorage.setItem('watchbox.noticeLater', '1'); render(); });
+}
+
+/** Marktwert mit kleinem Gewinn/Verlust gegenüber dem Kaufpreis (für die Kacheln der Übersicht). */
+function valueHtml(w) {
+  if (!hasNum(w.marketValue)) return '';
+  if (amountsHidden()) return `<div class="wc-value">•••• €</div>`;
+  let chg = '';
+  if (hasNum(w.purchasePrice) && w.purchasePrice > 0) {
+    const p = (w.marketValue / w.purchasePrice - 1) * 100;
+    const cls = p > 0.05 ? 'up' : p < -0.05 ? 'down' : 'flat';
+    const arrow = cls === 'up' ? '▲' : cls === 'down' ? '▼' : '';
+    chg = ` <span class="chg ${cls}" aria-label="${p >= 0 ? 'Gewinn' : 'Verlust'} ${pct(p)}">${arrow} ${pct(p)}</span>`;
+  }
+  return `<div class="wc-value">${money(w.marketValue)}${chg}</div>`;
 }
 
 function rateClass(r) {
@@ -260,6 +342,9 @@ async function watchForm(id) {
     const d = new Date();
     form.marketValueDate.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   });
+  const snapshot = () => JSON.stringify([[...new FormData(form)], image, imageCrop]);
+  const initial = snapshot();
+  setLeaveGuard({ isDirty: () => snapshot() !== initial, save: () => form.requestSubmit() });
   form.addEventListener('submit', async e => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -271,7 +356,7 @@ async function watchForm(id) {
       notes: f.get('notes').trim(), image, imageSource, imageCrop,
     });
     await db.put('watches', w);
-    location.hash = `#/watch/${w.id}`;
+    leaveTo(`#/watch/${w.id}`);
   });
 }
 
@@ -468,6 +553,10 @@ async function tgForm(watchId, mid) {
   });
   // Neue Messung: gleich mit dem ersten Feld beginnen.
   if (!mid) keypad.open(kpInputs[0]);
+  const tgFormEl = document.getElementById('f');
+  const snapshot = () => JSON.stringify([...new FormData(tgFormEl)]);
+  const initial = snapshot();
+  setLeaveGuard({ isDirty: () => snapshot() !== initial, save: () => tgFormEl.requestSubmit() });
 
   document.getElementById('f').addEventListener('submit', async e => {
     e.preventDefault();
@@ -481,12 +570,12 @@ async function tgForm(watchId, mid) {
     if (!Object.keys(positions).length) { toast('Bitte mindestens eine Lage ausfüllen.'); return; }
     Object.assign(m, { date: new Date(f.get('date')).getTime(), positions, notes: f.get('notes').trim() });
     await db.put('measurements', m);
-    location.hash = `#/watch/${watchId}`;
+    leaveTo(`#/watch/${watchId}`);
   });
   document.getElementById('del')?.addEventListener('click', async () => {
     if (!confirm('Diese Messung löschen?')) return;
     await db.del('measurements', m.id);
-    location.hash = `#/watch/${watchId}`;
+    leaveTo(`#/watch/${watchId}`);
   });
 }
 
@@ -696,15 +785,61 @@ function timingSession(run) {
 async function settings() {
   const persisted = await navigator.storage?.persisted?.();
   const est = await navigator.storage?.estimate?.();
+  const last = backup.lastBackupAt();
+  const mode = backup.backupMode();
+  const perm = await backup.permissionState();
+  const err = backup.lastBackupError();
+  const days = backup.reminderDays();
+  const lastText = last ? dateTime(last) : 'noch nie';
+
+  let autoHtml;
+  if (!backup.canAutoBackup()) {
+    autoHtml = `
+      <p class="muted small">Auf iPhone und iPad dürfen Web-Apps nicht selbstständig in Dateien oder Ordner schreiben – das erlaubt Apple nicht.
+        Stattdessen erinnert dich WatchBox, wenn eine Sicherung fällig ist. Ein Tipp öffnet dann das Teilen-Menü;
+        dort „In Dateien sichern“ wählen und z. B. einen Ordner in iCloud Drive nehmen.</p>`;
+  } else if (mode === 'off') {
+    autoHtml = `
+      <p class="muted small">WatchBox speichert nach jeder Änderung automatisch in die gewählte Datei oder den gewählten Ordner.</p>
+      <div class="btnrow col">
+        <button class="btn" id="pickFile">In eine Datei sichern …</button>
+        <button class="btn" id="pickDir">In einen Ordner sichern … <small class="muted">(eine Datei pro Tag)</small></button>
+      </div>`;
+  } else {
+    autoHtml = `
+      <p class="small"><span class="live">aktiv</span> · ${mode === 'dir' ? 'Ordner' : 'Datei'} <b>${esc(backup.backupTargetName())}</b>${mode === 'dir' ? '<br><span class="muted">Je Tag eine Datei „watchbox-JJJJ-MM-TT.json“</span>' : ''}</p>
+      ${perm !== 'granted' ? `<p class="warnbox small">Der Browser braucht deine Freigabe, bevor er wieder in ${mode === 'dir' ? 'den Ordner' : 'die Datei'} schreiben darf.</p>
+        <button class="btn primary" id="grant">Zugriff erlauben und sichern</button>` : ''}
+      ${err ? `<p class="warnbox small">Letzte automatische Sicherung fehlgeschlagen: ${esc(err)}</p>` : ''}
+      <div class="btnrow">
+        <button class="btn" id="autoNow">Jetzt sichern</button>
+        <button class="btn" id="pickAgain">Ziel ändern</button>
+      </div>
+      <button class="btn danger ghost" id="autoOff">Automatische Sicherung ausschalten</button>`;
+  }
+  const reminderHtml = mode !== 'off' ? '' : `
+      <div class="field"><label>Erinnerung an die Sicherung</label>
+        <select id="remind">
+          ${[[0, 'aus'], [1, 'täglich'], [7, 'wöchentlich'], [14, 'alle 2 Wochen'], [30, 'monatlich']]
+            .map(([v, t]) => `<option value="${v}" ${v === days ? 'selected' : ''}>${t}</option>`).join('')}
+        </select></div>
+      <p class="muted small">Die Erinnerung erscheint in der Übersicht, wenn seit der letzten Sicherung etwas geändert wurde.</p>`;
+
   $app.innerHTML = header('Einstellungen', { back: '#/' }) + `
     <main>
       <section class="card">
         <h2>Datensicherung</h2>
-        <p class="muted small">Alle Daten liegen nur auf diesem Gerät. Exportiere regelmäßig eine Sicherung (z. B. in iCloud Drive oder OneDrive) – damit kannst du die Daten auch auf ein anderes Gerät übertragen.</p>
+        <p class="muted small">Alle Daten liegen nur auf diesem Gerät. Mit einer Sicherung kannst du sie wiederherstellen oder auf ein anderes Gerät übertragen.</p>
+        <p class="small">Letzte Sicherung: <b>${lastText}</b></p>
         <div class="btnrow col">
           <button class="btn primary" id="exp">Sicherung exportieren</button>
           <label class="btn">Sicherung importieren<input type="file" accept=".json,application/json" id="imp" hidden></label>
         </div>
+      </section>
+      <section class="card">
+        <h2>Automatische Sicherung</h2>
+        ${autoHtml}
+        ${reminderHtml}
       </section>
       <section class="card">
         <h2>Speicher</h2>
@@ -717,19 +852,18 @@ async function settings() {
       </section>
     </main>`;
 
-  document.getElementById('exp').addEventListener('click', async () => {
-    const data = await db.exportAll();
-    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
-    const d = new Date();
-    const name = `watchbox-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
-    const file = new File([blob], name, { type: 'application/json' });
-    if (navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: 'WatchBox-Sicherung' }); return; } catch (e) { if (e.name === 'AbortError') return; }
-    }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = name; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  const on = (id, fn) => document.getElementById(id)?.addEventListener('click', async () => {
+    try { await fn(); } catch (e) { alert('Fehler: ' + e.message); }
+    render();
   });
+  on('exp', () => backup.exportManually());
+  on('pickFile', async () => { if (await backup.chooseTarget('file')) toast('Automatische Sicherung aktiv'); });
+  on('pickDir', async () => { if (await backup.chooseTarget('dir')) toast('Automatische Sicherung aktiv'); });
+  on('pickAgain', async () => { if (await backup.chooseTarget(mode)) toast('Ziel geändert'); });
+  on('grant', async () => toast(await backup.grantAndBackup() ? 'Gesichert' : 'Zugriff nicht erlaubt'));
+  on('autoNow', async () => toast(await backup.runBackup() ? 'Gesichert' : 'Sicherung nicht möglich')); 
+  on('autoOff', () => backup.disableAuto());
+  document.getElementById('remind')?.addEventListener('change', e => backup.setReminderDays(Number(e.target.value)));
   document.getElementById('imp').addEventListener('change', async e => {
     const file = e.target.files[0]; if (!file) return;
     try {
@@ -749,6 +883,7 @@ async function settings() {
 
 // ---------- Start ----------
 navigator.storage?.persist?.().catch(() => {});
+backup.startAutoBackup();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   // Bei jedem Start und beim Zurückkehren in die App nach einer neuen Version suchen.
   const hadController = !!navigator.serviceWorker.controller;

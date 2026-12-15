@@ -15,8 +15,12 @@ Keine Server, keine Anmeldung: alle Daten liegen lokal auf dem Gerät (IndexedDB
   die Gangabweichung (s/Tag) und die Streuung (σ der Residuen um die Ausgleichsgerade).
   Mehrere Messungen innerhalb von 10 Minuten werden zu einem Messzeitpunkt gemittelt.
 - **Übersicht**: Summen von Kaufpreis und Marktwert, je Uhr das Ergebnis des letzten Laufs und die Entwicklung
-  der Gangabweichung über die letzten 12 Monate. Das Augen-Symbol blendet Beträge und Seriennummern aus.
-- **Sicherung**: Export/Import aller Daten als JSON (Einstellungen).
+  der Gangabweichung über die letzten 12 Monate; je Kachel der Marktwert mit Gewinn/Verlust in Prozent.
+  Das Augen-Symbol blendet Beträge und Seriennummern aus.
+- **Sicherung**: Export/Import aller Daten als JSON (Einstellungen). Automatische Sicherung in eine gewählte Datei
+  oder einen Ordner, wo der Browser es erlaubt (Chrome/Edge am Computer); auf iPhone/iPad stattdessen eine
+  einstellbare Erinnerung mit Export über das Teilen-Menü.
+- **Bearbeiten**: Beim Verlassen eines Formulars mit ungespeicherten Änderungen fragt die App nach.
 
 ## Veröffentlichen über GitHub Pages
 

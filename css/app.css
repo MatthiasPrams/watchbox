@@ -227,3 +227,43 @@ body.keypad-open main { padding-bottom: calc(360px + var(--safe-b)); }
 @media (max-width: 380px) { .summary b { font-size: 17px; } }
 .c24 { display: inline-flex; align-items: center; gap: 6px; }
 .c24 svg { width: 16px; height: 16px; }
+
+/* Obere Leiste: größer, iPhone-fest */
+.bar {
+  gap: 6px;
+  min-height: calc(60px + var(--safe-t));
+  /* Mindestens 20 px oben, falls das iPhone den Statusleisten-Abstand (noch) nicht meldet */
+  padding: max(calc(var(--safe-t) + 8px), 20px) 8px 8px;
+  padding-left: max(8px, env(safe-area-inset-left, 0px));
+  padding-right: max(8px, env(safe-area-inset-right, 0px));
+}
+.bar h1 {
+  flex: 1 1 0; min-width: 0; font-size: 20px; line-height: 1.2; white-space: normal;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.bar .logo { padding: 0 6px; }
+.bar .logo svg { width: 30px; height: 30px; }
+.bar .icon-btn { width: 46px; height: 46px; flex: 0 0 auto; }
+.bar .icon-btn svg { width: 27px; height: 27px; stroke-width: 2; }
+.bar-actions { gap: 0; }
+html { background: var(--bg); }
+
+/* Dialog */
+.modal-back { position: fixed; inset: 0; z-index: 300; background: rgba(0, 0, 0, .6); display: flex; align-items: flex-end; justify-content: center; padding: 16px 16px calc(16px + var(--safe-b)); }
+@media (min-width: 600px) { .modal-back { align-items: center; } }
+.modal { width: min(100%, 420px); background: var(--card); border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 40px rgba(0, 0, 0, .6); }
+.modal .btn { padding: 14px; }
+
+/* Marktwert auf den Kacheln */
+.wc-value { margin-top: 4px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chg { font-size: 12px; font-weight: 600; padding: 1px 6px; border-radius: 6px; white-space: nowrap; }
+.chg.up { color: var(--good); background: rgba(63, 185, 80, .15); }
+.chg.down { color: var(--bad); background: rgba(240, 93, 94, .15); }
+.chg.flat { color: var(--text-2); background: var(--card-2); }
+
+/* Sicherung */
+.notice { display: flex; align-items: center; gap: 10px; background: rgba(201, 169, 106, .12); border: 1px solid rgba(201, 169, 106, .35); border-radius: var(--r); padding: 10px 8px 10px 14px; }
+.notice > div { flex: 1; display: flex; flex-direction: column; font-size: 14px; }
+.notice span { color: var(--text-2); font-size: 13px; }
+select { font: inherit; font-size: 16px; color: var(--text); background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; width: 100%; }
+p.warnbox { margin: 0; }

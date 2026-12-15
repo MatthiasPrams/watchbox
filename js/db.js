@@ -1,6 +1,6 @@
 // Lokale Datenhaltung in IndexedDB. Alles bleibt auf dem Gerät.
 const DB_NAME = 'watchbox';
-const DB_VERSION = 1;
+const DB_VERSION = 2; // 2: Speicher für Einstellungen (z. B. Sicherungsziel)
 const STORES = ['watches', 'measurements', 'runs'];
 
 let dbPromise = null;
@@ -22,6 +22,10 @@ function openDb() {
         const s = db.createObjectStore('runs', { keyPath: 'id' });
         s.createIndex('watchId', 'watchId');
       }
+      // Einstellungen, die nicht in localStorage passen (Datei-/Ordner-Zugriff). Nicht Teil der Sicherung.
+      if (!db.objectStoreNames.contains('settings')) {
+        db.createObjectStore('settings', { keyPath: 'key' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -42,6 +46,15 @@ function tx(store, mode, fn) {
   }));
 }
 
+/** Meldet Änderungen an den Sammlungsdaten (für die automatische Sicherung). */
+const LAST_CHANGE_KEY = 'watchbox.lastChange';
+function notifyChange(store) {
+  if (!STORES.includes(store)) return;
+  localStorage.setItem(LAST_CHANGE_KEY, String(Date.now()));
+  window.dispatchEvent(new CustomEvent('watchbox:changed'));
+}
+export const lastChangeAt = () => Number(localStorage.getItem(LAST_CHANGE_KEY) || 0);
+
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
@@ -49,8 +62,8 @@ export function uid() {
 export const db = {
   all: store => tx(store, 'readonly', s => s.getAll()),
   get: (store, id) => tx(store, 'readonly', s => s.get(id)),
-  put: (store, obj) => tx(store, 'readwrite', s => s.put(obj)).then(() => obj),
-  del: (store, id) => tx(store, 'readwrite', s => s.delete(id)),
+  put: (store, obj) => tx(store, 'readwrite', s => s.put(obj)).then(() => { notifyChange(store); return obj; }),
+  del: (store, id) => tx(store, 'readwrite', s => s.delete(id)).then(() => notifyChange(store)),
   byWatch: (store, watchId) => tx(store, 'readonly', s => s.index('watchId').getAll(watchId)),
 
   async deleteWatch(id) {
@@ -60,6 +73,10 @@ export const db = {
     for (const r of rs) await this.del('runs', r.id);
     await this.del('watches', id);
   },
+
+  getSetting: key => tx('settings', 'readonly', s => s.get(key)).then(r => r?.value),
+  setSetting: (key, value) => tx('settings', 'readwrite', s => s.put({ key, value })),
+  delSetting: key => tx('settings', 'readwrite', s => s.delete(key)),
 
   async exportAll() {
     const out = { app: 'WatchBox', version: 1, exportedAt: new Date().toISOString() };
@@ -72,6 +89,7 @@ export const db = {
     if (replace) {
       for (const s of STORES) {
         await tx(s, 'readwrite', st => st.clear());
+        notifyChange(s);
       }
     }
     let n = 0;

@@ -126,15 +126,17 @@ export function attachKeypad(inputs, describe) {
   };
   document.addEventListener('pointerdown', onOutside);
 
-  // Beim Verlassen der Seite aufräumen.
+  // Aufräumen, sobald das Formular nicht mehr angezeigt wird (nicht schon beim Adresswechsel,
+  // denn die Rückfrage bei ungespeicherten Änderungen kann den Wechsel abbrechen).
   const cleanup = () => {
     pad.remove();
     document.body.classList.remove('keypad-open');
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('pointerdown', onOutside);
-    window.removeEventListener('hashchange', cleanup);
+    observer.disconnect();
   };
-  window.addEventListener('hashchange', cleanup);
+  const observer = new MutationObserver(() => { if (!inputs[0]?.isConnected) cleanup(); });
+  observer.observe(document.body, { childList: true, subtree: true });
 
   return { open, close };
 }
