@@ -78,6 +78,7 @@ export function analyzeRun(run) {
     end: n ? pts[n - 1].t : null,
     durationDays: n ? (pts[n - 1].t - pts[0].t) / DAY : 0,
     rate: null, intercept: null, sd: null, maxResidual: null,
+    residualMin: null, residualMax: null, // größte Abweichung unter/über der Ausgleichsgeraden (s)
     lastOffset: k ? groups[k - 1].offset : null,
   };
   if (k < 2) return res;
@@ -97,6 +98,8 @@ export function analyzeRun(run) {
   res.intercept = intercept; // Offset (s) zum Zeitpunkt t0
   res.sd = k > 2 ? Math.sqrt(ssr / (k - 2)) : 0;
   res.maxResidual = Math.max(...groups.map(g => Math.abs(g.residual)));
+  res.residualMin = Math.min(...groups.map(g => g.residual));
+  res.residualMax = Math.max(...groups.map(g => g.residual));
   return res;
 }
 

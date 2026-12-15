@@ -592,7 +592,8 @@ async function runDetail(id) {
       <div class="muted small center">${esc(watchTitle(w))}${run.closed ? ' · abgeschlossen' : ' · <span class="live">aktiv</span>'}</div>
       <div class="tiles">
         <div class="tile"><span>Gangabweichung</span><b class="${rateClass(a.rate)}">${a.rate !== null ? sfmt(a.rate, 2) : '–'}</b><small>s/Tag</small></div>
-        <div class="tile"><span>Streuung (σ)</span><b>${a.sd !== null ? fmt(a.sd, 2) : '–'}</b><small>s um die Ausgleichsgerade</small></div>
+        <div class="tile"><span>Streuung (σ)</span><b>${a.sd !== null ? fmt(a.sd, 2) : '–'}</b><small>s um die Ausgleichsgerade</small>
+          ${a.residualMax !== null && a.groups.length > 2 ? `<div class="minmax" title="Größte Abweichung über und unter der Ausgleichsgeraden">Max/Min <span class="nw"><b>${sfmt(a.residualMax, 2)} / ${sfmt(a.residualMin, 2)}</b> s</span></div>` : ''}</div>
         <div class="tile"><span>Dauer</span><b>${duration(a.durationDays).split(' ')[0]}</b><small>${duration(a.durationDays).split(' ')[1] || ''}</small></div>
         <div class="tile"><span>Messzeitpunkte</span><b>${a.groups.length}</b><small>${a.n} Messungen${a.lastOffset !== null ? ' · zuletzt ' + sfmt(a.lastOffset, 1) + ' s' : ''}</small></div>
       </div>

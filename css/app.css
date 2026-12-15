@@ -267,3 +267,8 @@ html { background: var(--bg); }
 .notice span { color: var(--text-2); font-size: 13px; }
 select { font: inherit; font-size: 16px; color: var(--text); background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; width: 100%; }
 p.warnbox { margin: 0; }
+
+/* Min/Max-Abweichung um die Ausgleichsgerade */
+.tile .minmax { margin-top: 6px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.tile .minmax b { font-size: 15px; font-weight: 650; color: var(--text); }
+.tile .minmax .nw { white-space: nowrap; }
