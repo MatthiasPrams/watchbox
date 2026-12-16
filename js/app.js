@@ -705,13 +705,14 @@ function timingSession(run) {
   let armed = false;
   let lastAdded = null;
   let missTimer = null;
+  let expectedOffset = 0; // geschätzte aktuelle Abweichung der Uhr in s
+  const MIN_LEAD = 3000;  // Zielzeit muss mindestens so weit in der Zukunft liegen (ms)
+  const watchNow = () => Date.now() + expectedOffset * 1000;
 
   const newTarget = (extraSec = 0) => {
-    const now = Date.now();
-    const expectedOffset = predictOffset(run, now); // geschätzte aktuelle Abweichung der Uhr in s
-    const watchNow = now + expectedOffset * 1000;
+    expectedOffset = predictOffset(run, Date.now());
     // Ziel: volle 5 Sekunden, mindestens 7 s Vorlauf (7–12 s).
-    target = Math.ceil((watchNow + 7000 + extraSec * 1000) / 5000) * 5000;
+    target = Math.ceil((watchNow() + 7000 + extraSec * 1000) / 5000) * 5000;
     armed = true;
     show();
   };
@@ -722,11 +723,22 @@ function timingSession(run) {
     ov.innerHTML = `
       <button class="ov-close" aria-label="Schließen">✕</button>
       <div class="ov-label">Tippe, wenn deine Uhr anzeigt:</div>
-      <div class="ov-time">${pad(d.getHours())}:${pad(d.getMinutes())}<span>:${pad(d.getSeconds())}</span></div>
+      <div class="ov-shift">
+        <button class="btn" id="minus" aria-label="Zielzeit 5 Sekunden früher">−5 s</button>
+        <div class="ov-time">${pad(d.getHours())}:${pad(d.getMinutes())}<span>:${pad(d.getSeconds())}</span></div>
+        <button class="btn" id="plus" aria-label="Zielzeit 5 Sekunden später">+5 s</button>
+      </div>
       <button class="tap" id="tap">JETZT</button>
       <button class="link" id="later">Zu knapp – neue Zielzeit</button>`;
     ov.querySelector('.ov-close').onclick = () => close();
     ov.querySelector('#later').onclick = () => newTarget(10);
+    const minus = ov.querySelector('#minus');
+    const canEarlier = () => target - 5000 - watchNow() >= MIN_LEAD;
+    minus.disabled = !canEarlier();
+    // Der Knopf wird gesperrt, sobald 5 s früher nicht mehr erreichbar wäre.
+    const lock = setInterval(() => { if (!minus.isConnected) clearInterval(lock); else minus.disabled = !canEarlier(); }, 250);
+    minus.onclick = () => { if (canEarlier()) { target -= 5000; show(); } };
+    ov.querySelector('#plus').onclick = () => { target += 5000; show(); };
     const tap = ov.querySelector('#tap');
     tap.addEventListener('pointerdown', press, { once: true });
     // Hinweis, falls offensichtlich verpasst.

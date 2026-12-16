@@ -287,3 +287,9 @@ p.warnbox { margin: 0; }
 .grip svg, .grip-inline svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .grip-inline svg { width: 16px; height: 16px; vertical-align: -3px; }
 .order-item .icon-btn.sm { width: 40px; height: 40px; }
+
+/* Zielzeit verschieben */
+.ov-shift { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.ov-shift .btn { flex: 0 0 auto; min-width: 64px; padding: 12px 10px; font-size: 17px; font-variant-numeric: tabular-nums; }
+.ov-shift .btn:disabled { opacity: .3; }
+.ov-shift .ov-time { font-size: clamp(40px, 12.5vw, 110px); }
