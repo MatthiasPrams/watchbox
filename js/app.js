@@ -660,7 +660,7 @@ async function runDetail(id) {
         points: [{ x: a.start, y: a.intercept }, { x: a.end, y: a.intercept + a.rate * a.durationDays }],
       });
     }
-    timeChart(document.getElementById('runchart'), { series, yUnit: 'Sekunden', yUnitShort: 's', yDigits: 2, height: 220, zeroLine: true });
+    timeChart(document.getElementById('runchart'), { series, yUnit: 'Sekunden', yUnitShort: 's', yDigits: 2, height: 220, zeroLine: true, night: { from: 0, to: 8 } });
   }
 
   const save = async () => {

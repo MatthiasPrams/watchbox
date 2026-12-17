@@ -293,3 +293,7 @@ p.warnbox { margin: 0; }
 .ov-shift .btn { flex: 0 0 auto; min-width: 64px; padding: 12px 10px; font-size: 17px; font-variant-numeric: tabular-nums; }
 .ov-shift .btn:disabled { opacity: .3; }
 .ov-shift .ov-time { font-size: clamp(40px, 12.5vw, 110px); }
+
+/* Nachtstreifen im Diagramm */
+.chart .night rect { fill: rgba(130, 150, 220, .13); }
+.legend i.band { width: 14px; height: 10px; border-radius: 2px; background: rgba(130, 150, 220, .35); }

@@ -27,34 +27,56 @@ function niceTicks(min, max, count = 5) {
 
 const fmtNum = (v, d = 1) => v.toLocaleString('de-DE', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 
-function timeTicks(min, max, count = 4) {
+// Runde Zeitmarken in Ortszeit: kleinste Schrittweite, bei der höchstens maxTicks Marken entstehen.
+const MIN = 60000;
+const STEPS = [
+  ...[10, 15, 30, 60, 120, 180, 360, 720].map(n => ({ unit: 'min', n, ms: n * MIN })),
+  ...[1, 2, 7, 14].map(n => ({ unit: 'day', n, ms: n * 1440 * MIN })),
+  ...[1, 2, 3, 6, 12].map(n => ({ unit: 'month', n, ms: n * 30 * 1440 * MIN })),
+];
+
+function timeTicks(min, max, maxTicks) {
+  const step = STEPS.find(s => (max - min) / s.ms <= maxTicks) || STEPS[STEPS.length - 1];
+  const d = new Date(min);
+  if (step.unit === 'month') { d.setDate(1); d.setHours(0, 0, 0, 0); d.setMonth(d.getMonth() - d.getMonth() % step.n); }
+  else d.setHours(0, 0, 0, 0); // ab Mitternacht zählen, damit z. B. 6-Stunden-Marken auf 0/6/12/18 Uhr liegen
   const ticks = [];
-  for (let i = 0; i <= count; i++) ticks.push(min + (max - min) * i / count);
-  return ticks;
+  for (let guard = 0; d.getTime() <= max && guard < 2000; guard++) {
+    if (d.getTime() >= min) ticks.push(d.getTime());
+    if (step.unit === 'min') d.setMinutes(d.getMinutes() + step.n);
+    else if (step.unit === 'day') d.setDate(d.getDate() + step.n);
+    else d.setMonth(d.getMonth() + step.n);
+  }
+  return { ticks, step };
 }
 
-function fmtTime(t, spanMs) {
+/** Achsenbeschriftung: bei Schritten unter einem Tag zweizeilig (Datum oben, Uhrzeit unten). */
+function fmtTick(t, step) {
   const d = new Date(t);
-  if (spanMs < 2 * 86400000) return d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  if (spanMs < 300 * 86400000) return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
-  return d.toLocaleDateString('de-DE', { month: '2-digit', year: '2-digit' });
+  const date = d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+  if (step.unit === 'min') return [date, d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })];
+  if (step.unit === 'day') return [date];
+  return [d.toLocaleDateString('de-DE', { month: '2-digit', year: '2-digit' })];
 }
 
 /**
  * Zeitreihen-Diagramm.
  * opts: { series: [{ name, color, points: [{x, y, label?}], dashed?, noMarkers? }],
- *         yUnit, yDigits, height, zeroLine, tooltip: (x, rows) => html }
+ *         yUnit, yDigits, height, zeroLine, tooltip: (x, rows) => html,
+ *         night: { from: 0, to: 8 } – Stunden, die als Nacht hinterlegt werden (nur bis ~45 Tage Spanne) }
  */
 export function timeChart(container, opts) {
   container.innerHTML = '';
   const W = Math.max(280, container.clientWidth || 340);
   const H = opts.height || 220;
-  const m = { l: 44, r: 12, t: opts.yUnit ? 26 : 12, b: 28 };
   const all = opts.series.flatMap(s => s.points);
   if (!all.length) { container.innerHTML = '<p class="muted small">Keine Daten.</p>'; return; }
 
   let xmin = Math.min(...all.map(p => p.x)), xmax = Math.max(...all.map(p => p.x));
   if (xmin === xmax) { xmin -= 43200000; xmax += 43200000; }
+  const tt = timeTicks(xmin, xmax, W < 400 ? 4 : 6);
+  const twoLine = tt.step.unit === 'min';
+  const m = { l: 44, r: 12, t: opts.yUnit ? 26 : 12, b: twoLine ? 40 : 28 };
   let ymin = Math.min(...all.map(p => p.y)), ymax = Math.max(...all.map(p => p.y));
   if (opts.zeroLine) { ymin = Math.min(ymin, 0); ymax = Math.max(ymax, 0); }
   const yt = niceTicks(ymin, ymax, 4);
@@ -62,17 +84,39 @@ export function timeChart(container, opts) {
   const Y = y => m.t + (1 - (y - yt.lo) / (yt.hi - yt.lo)) * (H - m.t - m.b);
 
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'chart', role: 'img' });
+
+  // Nachtstreifen (Ortszeit) unter allem anderen, damit Raster und Punkte darüber liegen.
+  const night = opts.night && xmax - xmin <= 45 * 86400000 ? opts.night : null;
+  if (night) {
+    const bands = el('g', { class: 'night' }, svg);
+    const d = new Date(xmin); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - 1);
+    while (d.getTime() < xmax) {
+      const a = new Date(d); a.setHours(night.from, 0, 0, 0);
+      const b = new Date(d); b.setHours(night.to, 0, 0, 0);
+      const x1 = Math.max(a.getTime(), xmin), x2 = Math.min(b.getTime(), xmax);
+      if (x2 > x1) el('rect', { x: X(x1), y: m.t, width: Math.max(1, X(x2) - X(x1)), height: H - m.t - m.b }, bands);
+      d.setDate(d.getDate() + 1);
+    }
+  }
+  const isNight = t => { if (!night) return false; const h = new Date(t).getHours(); return h >= night.from && h < night.to; };
+
   const grid = el('g', { class: 'grid' }, svg);
   for (const v of yt.ticks) {
     el('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), class: v === 0 && opts.zeroLine ? 'zero' : '' }, grid);
     const t = el('text', { x: m.l - 6, y: Y(v) + 4, 'text-anchor': 'end', class: 'axis' }, svg);
     t.textContent = fmtNum(v, 2);
   }
-  const tt = timeTicks(xmin, xmax, W < 400 ? 3 : 4);
-  for (const [i, v] of tt.entries()) {
-    const anchor = i === tt.length - 1 ? 'end' : i === 0 ? 'start' : 'middle';
-    const t = el('text', { x: X(v), y: H - 8, 'text-anchor': anchor, class: 'axis' }, svg);
-    t.textContent = fmtTime(v, xmax - xmin);
+  for (const v of tt.ticks) {
+    const x = X(v);
+    // Am Rand bündig ausrichten, damit nichts abgeschnitten wird.
+    const anchor = x < m.l + 18 ? 'start' : x > W - m.r - 18 ? 'end' : 'middle';
+    el('line', { x1: x, x2: x, y1: H - m.b, y2: H - m.b + 4, class: 'tick' }, grid);
+    const lines = fmtTick(v, tt.step);
+    const t = el('text', { x: X(v), y: H - 8 - (lines.length - 1) * 13, 'text-anchor': anchor, class: 'axis' }, svg);
+    lines.forEach((line, k) => {
+      const ts = el('tspan', { x: X(v), dy: k ? 13 : 0 }, t);
+      ts.textContent = line;
+    });
   }
   if (opts.yUnit) {
     const t = el('text', { x: 4, y: 11, class: 'axis unit' }, svg);
@@ -119,7 +163,7 @@ export function timeChart(container, opts) {
     cross.setAttribute('x1', X(best)); cross.setAttribute('x2', X(best));
     cross.setAttribute('visibility', 'visible');
     tip.innerHTML = opts.tooltip ? opts.tooltip(best, rows) :
-      `<div class="tt-h">${new Date(best).toLocaleString('de-DE')}</div>` +
+      `<div class="tt-h">${new Date(best).toLocaleString('de-DE')}${isNight(best) ? ' · Nacht' : ''}</div>` +
       rows.map(({ s, p }) => `<div class="tt-r"><i style="background:${s.color}"></i>${s.name}<b>${fmtNum(p.y, opts.yDigits ?? 1)} ${opts.yUnitShort || ''}</b></div>`).join('');
     tip.hidden = false;
     const cx = X(best) / W * r.width;
@@ -133,10 +177,11 @@ export function timeChart(container, opts) {
   hit.addEventListener('pointerdown', move);
   hit.addEventListener('pointerleave', leave);
 
-  if (opts.series.length > 1 && opts.legend !== false) {
+  if ((opts.series.length > 1 || night) && opts.legend !== false) {
     const lg = document.createElement('div');
     lg.className = 'legend';
-    lg.innerHTML = opts.series.map(s => `<span><i class="${s.dashed ? 'dash' : ''}" style="background:${s.color}"></i>${s.name}</span>`).join('');
+    lg.innerHTML = opts.series.map(s => `<span><i class="${s.dashed ? 'dash' : ''}" style="background:${s.color}"></i>${s.name}</span>`).join('')
+      + (night ? `<span><i class="band"></i>Nacht (${night.from}–${night.to} Uhr)</span>` : '');
     container.appendChild(lg);
   }
 }
