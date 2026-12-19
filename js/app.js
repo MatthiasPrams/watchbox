@@ -4,6 +4,7 @@ import { timeChart, sparkline, SERIES } from './charts.js';
 import { cropImage } from './cropper.js';
 import { attachKeypad } from './keypad.js';
 import * as backup from './backup.js';
+import { currentWear, setWorn, planSave, dayKey, PERIODS, periodRange, wearStats, costPerDay } from './wear.js';
 
 const $app = document.getElementById('app');
 const DAY = 86400000;
@@ -86,6 +87,9 @@ const routes = [
   [/^#?\/?$/, home],
   [/^#\/settings$/, settings],
   [/^#\/order$/, orderView],
+  [/^#\/wear$/, wearView],
+  [/^#\/wear\/new$/, () => wearForm(null)],
+  [/^#\/wear\/([^/]+)$/, id => wearForm(id)],
   [/^#\/watch\/new$/, () => watchForm(null)],
   [/^#\/watch\/([^/]+)$/, watchDetail],
   [/^#\/watch\/([^/]+)\/edit$/, id => watchForm(id)],
@@ -170,8 +174,10 @@ function sortWatches(watches) {
 }
 
 async function home() {
-  const [watches, runs] = await Promise.all([db.all('watches'), db.all('runs')]);
+  const [watches, runs, wears] = await Promise.all([db.all('watches'), db.all('runs'), db.all('wears')]);
   sortWatches(watches);
+  const worn = currentWear(wears);
+  const wornWatch = worn && watches.find(w => w.id === worn.watchId);
   const total = watches.reduce((s, w) => s + (w.purchasePrice || 0), 0);
   const valued = watches.filter(w => hasNum(w.marketValue));
   const marketTotal = valued.reduce((s, w) => s + w.marketValue, 0);
@@ -205,17 +211,20 @@ async function home() {
     } else if (trend.length === 1) {
       trendHtml = '<div class="trend muted small">12-Monats-Verlauf ab dem zweiten Messlauf</div>';
     }
-    return `<a class="watch-card" href="#/watch/${w.id}">
+    const on = wornWatch === w;
+    return `<div class="card-wrap"><a class="watch-card ${on ? 'worn' : ''}" href="#/watch/${w.id}">
       <div class="thumb">${w.image ? `<img src="${w.image}" alt="">` : ICON.watch}</div>
       <div class="wc-body">
         <div class="wc-brand">${esc(w.brand || '')}</div>
         <div class="wc-name">${esc(watchTitle(w))}</div>
         ${w.reference ? `<div class="muted small">Ref. ${esc(w.reference)}</div>` : ''}
+        ${on ? `<div class="small"><span class="live">Am Arm</span> seit ${sinceText(worn.start)}</div>` : ''}
         ${valueHtml(w)}
         ${runHtml}
         ${trendHtml}
       </div>
-    </a>`;
+    </a>
+    <button class="btn small wear-btn" data-wear="${on ? '' : w.id}" aria-label="${esc(watchTitle(w))} ${on ? 'ablegen' : 'anlegen'}">${on ? 'Ablegen' : 'Anlegen'}</button></div>`;
   }).join('');
 
   const notice = watches.length ? await backup.backupNotice() : null;
@@ -232,11 +241,25 @@ async function home() {
           <div><b>${amount(total)}</b><span>Kaufpreis gesamt</span></div>
           <div><b>${valued.length ? amount(marketTotal) : '–'}</b><span>Marktwert${valued.length && valued.length < watches.length ? ` (${valued.length} von ${watches.length})` : ''}${change !== null && !amountsHidden() ? ` <span class="chg ${change > 0.05 ? 'up' : change < -0.05 ? 'down' : 'flat'}">${change > 0.05 ? '▲' : change < -0.05 ? '▼' : ''} ${pct(change)}</span>` : ''}</span></div>
         </div>
+        <a class="wear-row" href="#/wear">
+          <div><b>${wornWatch ? esc(watchTitle(wornWatch)) : 'Keine Uhr am Arm'}</b>
+            <span>${wornWatch ? `Am Arm seit ${sinceText(worn.start)}` : 'Auf der Kachel „Anlegen“ tippen'}</span></div>
+          <span class="wear-go">Trageverhalten ›</span>
+        </a>
         <div class="watch-list">${cards}</div>`
       : `<div class="empty">${ICON.watch}<h2>Deine Sammlung ist leer</h2><p class="muted">Lege deine erste Uhr an.</p></div>`}
     </main>
     <a class="fab" href="#/watch/new">${ICON.plus}<span>Uhr</span></a>`;
   bindPrivacy();
+  document.querySelectorAll('[data-wear]').forEach(b => b.addEventListener('click', async () => {
+    document.querySelectorAll('[data-wear]').forEach(x => { x.disabled = true; });
+    const w = watches.find(x => x.id === b.dataset.wear);
+    await setWorn(w ? w.id : null);
+    toast(w ? `Am Arm: ${watchTitle(w)}` : 'Uhr abgelegt');
+    const y = window.scrollY;
+    await render();
+    window.scrollTo(0, y);
+  }));
   document.getElementById('nGo')?.addEventListener('click', async () => {
     const ok = notice.kind === 'permission' ? await backup.grantAndBackup() : await backup.exportManually();
     if (ok) toast('Gesichert');
@@ -803,6 +826,146 @@ function timingSession(run) {
   }
 
   newTarget();
+}
+
+// ---------- Trageverhalten ----------
+const hm = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+/** „heute, 08:15“, „gestern, 08:15“ oder „12.05.2026, 08:15“ */
+function sinceText(t) {
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  const k = dayKey(t);
+  return `${k === dayKey(Date.now()) ? 'heute' : k === dayKey(y) ? 'gestern' : date(t)}, ${hm(t)}`;
+}
+const dayText = k => k.split('-').reverse().join('.');
+const daysText = n => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
+const WEAR_PERIOD = 'watchbox.wear.period';
+const WEAR_RANGE = 'watchbox.wear.range';
+
+function costHtml(r) {
+  const c = costPerDay(r.watch, r.total);
+  if (c === null) return '';
+  if (amountsHidden()) return '<div class="small muted">•••• € pro Tragetag</div>';
+  const eur = Math.abs(c).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+  if (Math.abs(c) < 0.005) return '<div class="small muted">Wert unverändert</div>';
+  return `<div class="small muted">${c > 0 ? 'Wertverlust' : 'Wertgewinn'} <b class="${c > 0 ? 'bad' : 'ok'}">${eur}</b> pro Tragetag</div>`;
+}
+
+async function wearView() {
+  const [watches, wears] = await Promise.all([db.all('watches'), db.all('wears')]);
+  sortWatches(watches);
+  const key = localStorage.getItem(WEAR_PERIOD) || 'ytd';
+  let range = periodRange(key);
+  if (key === 'custom') {
+    try { range = { ...periodRange('1m'), ...JSON.parse(localStorage.getItem(WEAR_RANGE) || '{}') }; } catch { range = periodRange('1m'); }
+  }
+  const st = wearStats(watches, wears, range);
+  const max = Math.max(1, ...st.rows.map(r => r.days));
+  const byId = Object.fromEntries(watches.map(w => [w.id, w]));
+  const entries = wears.filter(e => byId[e.watchId]
+    && (!range.from || dayKey(e.end ?? Date.now()) >= range.from) && dayKey(e.start) <= range.to)
+    .sort((a, b) => b.start - a.start);
+  const entryHtml = e => `<a class="list-item" href="#/wear/${e.id}">
+      <div><div class="li-t">${esc(watchTitle(byId[e.watchId]))}</div>
+        <div class="muted small">${dateTime(e.start)} – ${e.end === null ? '<span class="live">am Arm</span>' : dayKey(e.start) === dayKey(e.end) ? hm(e.end) : dateTime(e.end)}</div></div>
+      <div class="li-v"><b>${duration(((e.end ?? Date.now()) - e.start) / DAY)}</b></div></a>`;
+  const anyCost = st.rows.some(r => costPerDay(r.watch, r.total) !== null);
+
+  $app.innerHTML = header('Trageverhalten', { back: '#/', actions: privacyButton() }) + `
+    <main>
+      <div class="seg" id="wp">${PERIODS.map(([k, t]) => `<button data-p="${k}" class="${k === key ? 'on' : ''}" aria-pressed="${k === key}">${t}</button>`).join('')}</div>
+      ${key === 'custom' ? `<div class="row2">
+        <div class="field"><label for="wfrom">Von</label><input type="date" id="wfrom" value="${range.from}" max="${dayKey(Date.now())}"></div>
+        <div class="field"><label for="wto">Bis</label><input type="date" id="wto" value="${range.to}" max="${dayKey(Date.now())}"></div>
+      </div>` : ''}
+      <section class="card wear-card">
+        <h2>Tragetage</h2>
+        ${!st.first ? '<p class="muted small">Noch nichts erfasst. Tippe in der Übersicht auf „Anlegen“ oder trage unten etwas nach.</p>' : `
+        <p class="muted small">${st.calendarDays ? `An ${st.wornDays} von ${daysText(st.calendarDays).replace('Tage', 'Tagen')} eine Uhr getragen` : 'In diesem Zeitraum ist nichts erfasst'}. Aufzeichnung seit ${dayText(st.first)}.</p>
+        <div class="wear-stats">${st.rows.map(r => `<a class="ws ${r.days ? '' : 'none'}" href="#/watch/${r.watch.id}">
+          <div class="ws-h"><span class="ws-n">${esc(watchTitle(r.watch))}</span><span class="ws-v">${r.days ? `<b>${daysText(r.days)}</b> · ${fmt(r.share, 0)} %` : 'nicht getragen'}</span></div>
+          ${r.days ? `<div class="ws-bar"><i style="width:${(r.days / max * 100).toFixed(1)}%"></i></div>`
+            : `<div class="small muted">${r.last ? `zuletzt am ${dayText(r.last)}` : 'noch nie erfasst'}</div>`}
+          ${costHtml(r)}
+        </a>`).join('')}</div>`}
+        <p class="muted small">Beim Wechsel zählt der Tag für die neue Uhr, sobald du sie 1 Stunde trägst. Für die vorherige zählt er nur, wenn du nach 12 Uhr wechselst.${anyCost ? ' Pro Tragetag: Kaufpreis minus Marktwert, geteilt durch alle erfassten Tragetage, unabhängig vom gewählten Zeitraum.' : ''}</p>
+      </section>
+      <section class="card wear-card">
+        <div class="sec-h"><h2>Einträge</h2>${watches.length ? `<a class="btn small" href="#/wear/new">${ICON.plus} Nachtragen</a>` : ''}</div>
+        <div class="list" id="wlist">${entries.slice(0, 30).map(entryHtml).join('') || '<p class="muted small">Keine Einträge in diesem Zeitraum.</p>'}</div>
+        ${entries.length > 30 ? `<button class="btn" id="wmore">Alle ${entries.length} anzeigen</button>` : ''}
+      </section>
+    </main>`;
+  bindPrivacy();
+  document.getElementById('wp').addEventListener('click', e => {
+    const b = e.target.closest('[data-p]'); if (!b) return;
+    localStorage.setItem(WEAR_PERIOD, b.dataset.p);
+    render();
+  });
+  for (const id of ['wfrom', 'wto']) {
+    document.getElementById(id)?.addEventListener('change', () => {
+      let from = document.getElementById('wfrom').value, to = document.getElementById('wto').value;
+      if (!from || !to) return;
+      if (from > to) [from, to] = [to, from];
+      localStorage.setItem(WEAR_RANGE, JSON.stringify({ from, to }));
+      render();
+    });
+  }
+  document.getElementById('wmore')?.addEventListener('click', e => {
+    document.getElementById('wlist').innerHTML = entries.map(entryHtml).join('');
+    e.target.remove();
+  });
+}
+
+async function wearForm(id) {
+  const [watches, wears] = await Promise.all([db.all('watches'), db.all('wears')]);
+  sortWatches(watches);
+  const old = id ? wears.find(e => e.id === id) : null;
+  if ((id && !old) || !watches.length) { location.hash = '#/wear'; return; }
+  const at = h => { const d = new Date(); d.setDate(d.getDate() - 1); d.setHours(h, 0, 0, 0); return d.getTime(); };
+  const w = old || { id: uid(), watchId: watches[0].id, start: at(8), end: at(22) };
+  const startVal = localInputValue(w.start), endVal = localInputValue(w.end ?? Date.now());
+
+  $app.innerHTML = header(id ? 'Eintrag bearbeiten' : 'Tragezeit nachtragen', { back: '#/wear' }) + `
+    <main>
+      <form id="f" class="form">
+        <div class="field"><label for="wwatch">Uhr</label><select name="watchId" id="wwatch">${watches.map(x => `<option value="${x.id}" ${x.id === w.watchId ? 'selected' : ''}>${esc(watchTitle(x))}</option>`).join('')}</select></div>
+        <div class="field"><label for="wstart">Angelegt</label><input type="datetime-local" name="start" id="wstart" value="${startVal}" required></div>
+        <label class="check"><input type="checkbox" name="open" id="wopen" ${w.end === null ? 'checked' : ''}> Trage ich gerade noch</label>
+        <div class="field" id="wendf" ${w.end === null ? 'hidden' : ''}><label for="wend">Abgelegt</label><input type="datetime-local" name="end" id="wend" value="${endVal}"></div>
+        <button class="btn primary" type="submit">Speichern</button>
+        ${id ? `<button class="btn danger ghost" type="button" id="del">${ICON.trash} Eintrag löschen</button>` : ''}
+      </form>
+    </main>`;
+  const form = document.getElementById('f');
+  const open = document.getElementById('wopen');
+  open.addEventListener('change', () => { document.getElementById('wendf').hidden = open.checked; });
+  const snapshot = () => JSON.stringify([...new FormData(form)]);
+  const initial = snapshot();
+  setLeaveGuard({ isDirty: () => snapshot() !== initial, save: () => form.requestSubmit() });
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = new FormData(form);
+    // Unveränderte Zeiten behalten ihre Sekunden (das Eingabefeld kennt nur Minuten).
+    const start = f.get('start') === startVal ? w.start : new Date(f.get('start')).getTime();
+    const end = open.checked ? null : f.get('end') === endVal && w.end !== null ? w.end : new Date(f.get('end')).getTime();
+    if (!Number.isFinite(start) || (end !== null && !Number.isFinite(end))) { toast('Bitte Datum und Uhrzeit angeben.'); return; }
+    if (start > Date.now() || (end !== null && end > Date.now())) { toast('Die Zeit liegt in der Zukunft.'); return; }
+    if (end !== null && end <= start) { toast('„Abgelegt“ muss nach „Angelegt“ liegen.'); return; }
+    const plan = planSave(wears, { id: w.id, watchId: f.get('watchId'), start, end });
+    if (plan.affected.length) {
+      const names = plan.affected.slice(0, 5).map(o => `• ${watchTitle(watches.find(x => x.id === o.watchId) || {})}: ${dateTime(o.start)} – ${o.end === null ? 'jetzt' : dateTime(o.end)}`);
+      if (plan.affected.length > 5) names.push(`• und ${plan.affected.length - 5} weitere`);
+      if (!confirm(`Überschneidet sich mit:\n${names.join('\n')}\n\nDiese Einträge im überschneidenden Zeitraum ersetzen?`)) return;
+    }
+    await db.batch('wears', plan.puts, plan.dels);
+    leaveTo('#/wear');
+  });
+  document.getElementById('del')?.addEventListener('click', async () => {
+    if (!confirm('Diesen Eintrag löschen?')) return;
+    await db.del('wears', w.id);
+    leaveTo('#/wear');
+  });
 }
 
 // ---------- Einstellungen / Sicherung ----------

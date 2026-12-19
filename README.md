@@ -20,6 +20,8 @@ Keine Server, keine Anmeldung: alle Daten liegen lokal auf dem Gerät (IndexedDB
 - **Sicherung**: Export/Import aller Daten als JSON (Einstellungen). Automatische Sicherung in eine gewählte Datei
   oder einen Ordner, wo der Browser es erlaubt (Chrome/Edge am Computer); auf iPhone/iPad stattdessen eine
   einstellbare Erinnerung mit Export über das Teilen-Menü.
+- **Trageverhalten**: Getragene Uhr auf der Kachel an- und ablegen. Auswertung nach Tragetagen (1M, 3M, YTD, 1 Jahr,
+  alles, von/bis) mit Wertverlust pro Tragetag; Einträge lassen sich korrigieren und nachtragen.
 - **Bearbeiten**: Beim Verlassen eines Formulars mit ungespeicherten Änderungen fragt die App nach.
 
 ## Veröffentlichen über GitHub Pages
